@@ -1,0 +1,356 @@
+SPDX-License-Identifier: CC-BY-SA-4.0 OR BSD-2-Clause
+copyrights:
+- Copyright (C) 2026 OHB System AG
+- Copyright (C) 2026 embedded brains GmbH & Co. KG
+enabled-by: true
+functional-type: action
+links:
+- role: interface-function
+  uid: ../if/getenv
+- role: reference
+  uid: /ref/std/posix-2024/getenv
+post-conditions:
+- name: Result
+  states:
+  - name: Value
+    test-code: |
+      T_not_null( ctx->retval );
+      T_eq_ptr( ctx->retval, ctx->expected );
+    text: |
+      The ${/glossary/returnvalue:/term} of ${../if/getenv:/name} shall be the
+      address of the character which follows the first equals sign of the first
+      environment entry which contains an equals sign and whose characters before its
+      first equals sign are equal to the characters of the string referenced by the
+      ${../if/getenv:/params[0]/name} parameter before its first equals sign.
+  - name: 'Null'
+    test-code: |
+      T_null( ctx->retval );
+    text: |
+      The ${/glossary/returnvalue:/term} of ${../if/getenv:/name} shall be
+      ${/c/if/null:/name}.
+  test-epilogue: null
+  test-prologue: null
+- name: Environment
+  states:
+  - name: Nop
+    test-code: |
+      T_eq_ptr( environ, ctx->environ_value );
+      T_eq_mem( ctx->env, ctx->env_before, sizeof( ctx->env ) );
+      T_eq_mem( ctx->storage, ctx->storage_before, sizeof( ctx->storage ) );
+    text: |
+      The environment shall not be modified.
+  test-epilogue: null
+  test-prologue: null
+- name: Errno
+  states:
+  - name: Nop
+    test-code: |
+      T_eq_int( ctx->errno_value, -1 );
+    text: |
+      The value of ${/c/errno/if/errno:/name} shall not be modified.
+  test-epilogue: null
+  test-prologue: null
+pre-conditions:
+- name: Environ
+  states:
+  - name: 'Null'
+    test-code: |
+      ctx->kind = ENVIRON_NULL;
+    text: |
+      While the variable `environ` is a null pointer.
+  - name: Empty
+    test-code: |
+      ctx->kind = ENVIRON_EMPTY;
+    text: |
+      While the variable `environ` references an array which contains only a null
+      pointer.
+  - name: Entries
+    test-code: |
+      ctx->kind = ENVIRON_ENTRIES;
+    text: |
+      While the variable `environ` references an array of the pointers to the strings
+      `ALPHA=one`, `BETA=`, `GAMMA=two`, `DELTA`, `GAMMA=three`, `EPSILONX=four`,
+      `ZE=five` and `=x`, in this order, followed by a null pointer.
+  test-epilogue: null
+  test-prologue: null
+- name: Name
+  states:
+  - name: Found
+    representatives:
+    - name: Match
+      test-code: |
+        ctx->name = "ALPHA";
+        ctx->expected_entry = 0;
+    - name: EmptyValue
+      test-code: |
+        ctx->name = "BETA";
+        ctx->expected_entry = 1;
+    - name: Duplicate
+      test-code: |
+        ctx->name = "GAMMA";
+        ctx->expected_entry = 2;
+    - name: EmptyName
+      test-code: |
+        ctx->name = "";
+        ctx->expected_entry = 7;
+    test-code: null
+    text: |
+      While the array which `environ` references contains an entry which begins with
+      the name specified by the ${../if/getenv:/params[0]/name} parameter followed by
+      an equals sign, while the name contains no equals sign.
+  - name: Assign
+    test-code: |
+      ctx->name = "ALPHA=other";
+      ctx->expected_entry = 0;
+    text: |
+      While the string referenced by the ${../if/getenv:/params[0]/name} parameter
+      contains an equals sign, and its characters before the first equals sign are
+      equal to the characters before the first equals sign of exactly one environment
+      entry.
+  - name: NotFound
+    representatives:
+    - name: Absent
+      test-code: |
+        ctx->name = "XLPHA";
+        ctx->expected_entry = NO_ENTRY;
+    - name: Mismatch
+      test-code: |
+        ctx->name = "ALPHB";
+        ctx->expected_entry = NO_ENTRY;
+    - name: Prefix
+      test-code: |
+        ctx->name = "EPSILON";
+        ctx->expected_entry = NO_ENTRY;
+    - name: Longer
+      test-code: |
+        ctx->name = "ZEE";
+        ctx->expected_entry = NO_ENTRY;
+    - name: NoEquals
+      test-code: |
+        ctx->name = "DELTA";
+        ctx->expected_entry = NO_ENTRY;
+    - name: Unterminated
+      test-code: |
+        ctx->name = "DELTAS";
+        ctx->expected_entry = NO_ENTRY;
+    test-code: null
+    text: |
+      While the array which `environ` references contains no entry which begins with
+      the name specified by the ${../if/getenv:/params[0]/name} parameter followed by
+      an equals sign, while the name contains no equals sign.
+  test-epilogue: null
+  test-prologue: null
+rationale: |
+  ${/ref/std/posix-2024/getenv:/name} requires the function to return a pointer
+  to the value of the environment variable with the specified name, and a null
+  pointer where the environment contains no such variable. It defines no error
+  for the function. It does not define the behaviour for a null `environ`, for a
+  name which contains an equals sign and for the empty name, so this requirement
+  states the behaviour of the implementation for them.
+
+  The qualified configuration uses `cpukit/libc/stdlib/getenv.c`, the other
+  configurations use the function of Newlib. For the state Assign Newlib returns
+  a null pointer, so the transition map gives the post-condition Result the state
+  Value for `RTEMS_QUAL` and the state Null otherwise.
+
+  The states Null and Empty of the dimension Environ give the same result for
+  each name, so the dimension Name does not apply to them. The state Found takes
+  a plain match, an entry with an empty value, a name which two entries hold, of
+  which the function returns the first, and the empty name, which matches the
+  entry `=x`. The state NotFound takes each way in which a name and an entry
+  differ: no entry begins with the first character of the name, the last
+  character differs, the name is a prefix of a longer name, the name is longer
+  than the name of an entry, an entry has no equals sign, and the name continues
+  where an entry without an equals sign ends. The comparison stops at the first
+  character which differs, so the length of the name needs no states of its own.
+
+  The function returns the address in the entry and no copy, so the
+  post-condition Result compares the addresses.
+requirement-type: functional
+skip-reasons: {}
+test-action: |
+  Arrange( ctx );
+  environ = ctx->environ_value;
+  errno = -1;
+  ctx->retval = getenv( ctx->name );
+  ctx->errno_value = errno;
+test-brief: null
+test-cleanup: |
+  environ = ctx->saved_environ;
+test-context:
+- brief: |
+    This member specifies the ${../if/getenv:/params[0]/name} parameter value.
+  description: null
+  member: |
+    const char *name
+- brief: |
+    This member contains the return value.
+  description: null
+  member: |
+    char *retval
+- brief: |
+    This member specifies the kind of the array which `environ` references.
+  description: null
+  member: |
+    int kind
+- brief: |
+    This member specifies the index of the environment entry which the function
+    shall find, or the number of entries, if it shall find none.
+  description: null
+  member: |
+    size_t expected_entry
+- brief: |
+    This member contains the expected return value.
+  description: null
+  member: |
+    char *expected
+- brief: |
+    This member contains the value which the variable `environ` has during the
+    call.
+  description: null
+  member: |
+    char **environ_value
+- brief: |
+    This member contains the value which the variable `environ` had before the test
+    case.
+  description: null
+  member: |
+    char **saved_environ
+- brief: |
+    This member provides the array of the pointers to the environment entries.
+  description: null
+  member: |
+    char *env[ 9 ]
+- brief: |
+    This member contains the array of the pointers to the environment entries
+    before the call.
+  description: null
+  member: |
+    char *env_before[ 9 ]
+- brief: |
+    This member provides the strings of the environment entries.
+  description: null
+  member: |
+    char storage[ 8 ][ 16 ]
+- brief: |
+    This member contains the strings of the environment entries before the call.
+  description: null
+  member: |
+    char storage_before[ 8 ][ 16 ]
+- brief: |
+    This member contains the value of ${/c/errno/if/errno:/name} after the
+    ${../if/getenv:/name} call.
+  description: null
+  member: |
+    int errno_value
+test-context-support: null
+test-description: null
+test-header: null
+test-includes:
+- errno.h
+- stdlib.h
+- string.h
+- unistd.h
+test-local-includes: []
+test-prepare: |
+  ctx->name = "ALPHA";
+  ctx->kind = ENVIRON_NULL;
+  ctx->expected_entry = NO_ENTRY;
+  ctx->expected = NULL;
+  ctx->retval = (char *) ctx;
+  ctx->errno_value = 0;
+test-setup:
+  brief: null
+  code: |
+    ctx->saved_environ = environ;
+  description: null
+test-stop: null
+test-support: |
+  typedef ${.:/test-context-type} Context;
+
+  enum { ENVIRON_NULL, ENVIRON_EMPTY, ENVIRON_ENTRIES };
+
+  #define ENTRY_COUNT 8
+
+  #define NO_ENTRY ENTRY_COUNT
+
+  static const char entries[ ENTRY_COUNT ][ 16 ] = {
+    "ALPHA=one",
+    "BETA=",
+    "GAMMA=two",
+    "DELTA",
+    "GAMMA=three",
+    "EPSILONX=four",
+    "ZE=five",
+    "=x"
+  };
+
+  static void Arrange( Context *ctx )
+  {
+    size_t i;
+
+    memset( ctx->env, 0xff, sizeof( ctx->env ) );
+    memset( ctx->storage, 0xff, sizeof( ctx->storage ) );
+
+    switch ( ctx->kind ) {
+      case ENVIRON_NULL:
+        ctx->environ_value = NULL;
+        break;
+      case ENVIRON_EMPTY:
+        ctx->env[ 0 ] = NULL;
+        ctx->environ_value = ctx->env;
+        break;
+      default:
+        memcpy( ctx->storage, entries, sizeof( entries ) );
+
+        for ( i = 0; i < ENTRY_COUNT; ++i ) {
+          ctx->env[ i ] = ctx->storage[ i ];
+        }
+
+        ctx->env[ ENTRY_COUNT ] = NULL;
+        ctx->environ_value = ctx->env;
+        break;
+    }
+
+    if ( ctx->expected_entry != NO_ENTRY ) {
+      ctx->expected = strchr( ctx->env[ ctx->expected_entry ], '=' ) + 1;
+    }
+
+    memcpy( ctx->env_before, ctx->env, sizeof( ctx->env ) );
+    memcpy( ctx->storage_before, ctx->storage, sizeof( ctx->storage ) );
+  }
+test-target: testsuites/validation/tc-stdlib-getenv.c
+test-teardown: null
+text: |
+  ${.:text-template}
+transition-map:
+- enabled-by: true
+  post-conditions:
+    Result:
+    - if:
+        pre-conditions:
+          Name: Found
+      then: Value
+    - else: 'Null'
+    Environment:
+    - else: Nop
+    Errno:
+    - else: Nop
+  pre-conditions:
+    Environ: all
+    Name:
+      applicable:
+        pre-conditions:
+          Environ:
+          - Entries
+- enabled-by: RTEMS_QUAL
+  post-conditions:
+    Result: Value
+    Environment: Nop
+    Errno: Nop
+  pre-conditions:
+    Environ:
+    - Entries
+    Name:
+    - Assign
+type: requirement
