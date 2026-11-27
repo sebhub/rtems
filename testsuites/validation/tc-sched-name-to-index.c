@@ -52,6 +52,12 @@
  */
 
 typedef enum {
+  NewlibReqSchedNameToIndex_Pre_SchedulerName_NoZeroByte,
+  NewlibReqSchedNameToIndex_Pre_SchedulerName_ZeroByte,
+  NewlibReqSchedNameToIndex_Pre_SchedulerName_NA
+} NewlibReqSchedNameToIndex_Pre_SchedulerName;
+
+typedef enum {
   NewlibReqSchedNameToIndex_Pre_Len_Zero,
   NewlibReqSchedNameToIndex_Pre_Len_Short,
   NewlibReqSchedNameToIndex_Pre_Len_Four,
@@ -73,6 +79,7 @@ typedef enum {
 
 typedef struct {
   uint8_t Skip : 1;
+  uint8_t Pre_SchedulerName_NA : 1;
   uint8_t Pre_Len_NA : 1;
   uint8_t Pre_Name_NA : 1;
   uint8_t Post_Result : 2;
@@ -113,7 +120,7 @@ typedef struct {
     /**
      * @brief This member defines the pre-condition states for the next action.
      */
-    size_t pcs[ 2 ];
+    size_t pcs[ 3 ];
 
     /**
      * @brief This member defines the representative index for the next action.
@@ -129,7 +136,7 @@ typedef struct {
     /**
      * @brief This member records the representatives which ran.
      */
-    bool rep_ran[ 14 ];
+    bool rep_ran[ 16 ];
 
     /**
      * @brief If this member is true, then the test action loop is executed.
@@ -156,6 +163,9 @@ typedef struct {
 
 static NewlibReqSchedNameToIndex_Context NewlibReqSchedNameToIndex_Instance;
 
+static const char *const NewlibReqSchedNameToIndex_PreDesc_SchedulerName[] =
+  { "NoZeroByte", "ZeroByte", "NA" };
+
 static const char *const NewlibReqSchedNameToIndex_PreDesc_Len[] =
   { "Zero", "ShortOne", "ShortThree", "Four", "LongFive", "LongMax", "NA" };
 
@@ -165,11 +175,11 @@ static const char *const NewlibReqSchedNameToIndex_PreDesc_Name[] = {
   "OtherLetter",
   "OtherReversed",
   "OtherLastCharacter",
-  "OtherTruncated",
   "NA"
 };
 
 static const char *const *const NewlibReqSchedNameToIndex_PreDesc[] = {
+  NewlibReqSchedNameToIndex_PreDesc_SchedulerName,
   NewlibReqSchedNameToIndex_PreDesc_Len,
   NewlibReqSchedNameToIndex_PreDesc_Name,
   NULL
@@ -193,17 +203,20 @@ typedef enum {
 typedef enum {
   NewlibReqSchedNameToIndex_Pre_Name_Other_Letter,
   NewlibReqSchedNameToIndex_Pre_Name_Other_Reversed,
-  NewlibReqSchedNameToIndex_Pre_Name_Other_LastCharacter,
-  NewlibReqSchedNameToIndex_Pre_Name_Other_Truncated
+  NewlibReqSchedNameToIndex_Pre_Name_Other_LastCharacter
 } NewlibReqSchedNameToIndex_Pre_Name_Other_Rep;
+
+static const uint8_t NewlibReqSchedNameToIndex_PreRepOffset_SchedulerName[] =
+  { 0, 1, 2, 3 };
 
 static const uint8_t NewlibReqSchedNameToIndex_PreRepOffset_Len[] =
   { 0, 1, 3, 4, 6, 7 };
 
 static const uint8_t NewlibReqSchedNameToIndex_PreRepOffset_Name[] =
-  { 0, 2, 6, 7 };
+  { 0, 2, 5, 6 };
 
 static const uint8_t *const NewlibReqSchedNameToIndex_PreRepOffset[] = {
+  NewlibReqSchedNameToIndex_PreRepOffset_SchedulerName,
   NewlibReqSchedNameToIndex_PreRepOffset_Len,
   NewlibReqSchedNameToIndex_PreRepOffset_Name
 };
@@ -226,8 +239,8 @@ static size_t NewlibReqSchedNameToIndex_GetProductCount_0(
   const NewlibReqSchedNameToIndex_Context *ctx
 )
 {
-  return NewlibReqSchedNameToIndex_GetRepresentativeCountOf( ctx, 0 ) *
-         NewlibReqSchedNameToIndex_GetRepresentativeCountOf( ctx, 1 );
+  return NewlibReqSchedNameToIndex_GetRepresentativeCountOf( ctx, 1 ) *
+         NewlibReqSchedNameToIndex_GetRepresentativeCountOf( ctx, 2 );
 }
 
 static size_t NewlibReqSchedNameToIndex_GetRepresentative(
@@ -241,16 +254,6 @@ static size_t NewlibReqSchedNameToIndex_GetRepresentative(
   rep = ctx->Map.rep;
 
   switch ( index ) {
-    case 0:
-      count = NewlibReqSchedNameToIndex_GetProductCount_0( ctx );
-
-      if ( rep >= count ) {
-        rep = count - 1;
-      }
-
-      return rep /
-             NewlibReqSchedNameToIndex_GetRepresentativeCountOf( ctx, 1 );
-
     case 1:
       count = NewlibReqSchedNameToIndex_GetProductCount_0( ctx );
 
@@ -258,8 +261,18 @@ static size_t NewlibReqSchedNameToIndex_GetRepresentative(
         rep = count - 1;
       }
 
+      return rep /
+             NewlibReqSchedNameToIndex_GetRepresentativeCountOf( ctx, 2 );
+
+    case 2:
+      count = NewlibReqSchedNameToIndex_GetProductCount_0( ctx );
+
+      if ( rep >= count ) {
+        rep = count - 1;
+      }
+
       return rep %
-             NewlibReqSchedNameToIndex_GetRepresentativeCountOf( ctx, 1 );
+             NewlibReqSchedNameToIndex_GetRepresentativeCountOf( ctx, 2 );
 
     default:
       break;
@@ -283,7 +296,7 @@ static size_t NewlibReqSchedNameToIndex_GetRepresentativeCount(
 
   count = 1;
 
-  for ( i = 0; i < 2; ++i ) {
+  for ( i = 0; i < 3; ++i ) {
     size_t count_of_condition;
 
     count_of_condition = NewlibReqSchedNameToIndex_GetRepresentativeCountOf(
@@ -310,7 +323,7 @@ NewlibReqSchedNameToIndex_Pre_Len_Short_GetRepresentative(
 {
   return (
     NewlibReqSchedNameToIndex_Pre_Len_Short_Rep
-  ) NewlibReqSchedNameToIndex_GetRepresentative( ctx, 0 );
+  ) NewlibReqSchedNameToIndex_GetRepresentative( ctx, 1 );
 }
 
 static NewlibReqSchedNameToIndex_Pre_Len_Long_Rep
@@ -320,7 +333,7 @@ NewlibReqSchedNameToIndex_Pre_Len_Long_GetRepresentative(
 {
   return (
     NewlibReqSchedNameToIndex_Pre_Len_Long_Rep
-  ) NewlibReqSchedNameToIndex_GetRepresentative( ctx, 0 );
+  ) NewlibReqSchedNameToIndex_GetRepresentative( ctx, 1 );
 }
 
 static NewlibReqSchedNameToIndex_Pre_Name_Match_Rep
@@ -330,7 +343,7 @@ NewlibReqSchedNameToIndex_Pre_Name_Match_GetRepresentative(
 {
   return (
     NewlibReqSchedNameToIndex_Pre_Name_Match_Rep
-  ) NewlibReqSchedNameToIndex_GetRepresentative( ctx, 1 );
+  ) NewlibReqSchedNameToIndex_GetRepresentative( ctx, 2 );
 }
 
 static NewlibReqSchedNameToIndex_Pre_Name_Other_Rep
@@ -340,12 +353,12 @@ NewlibReqSchedNameToIndex_Pre_Name_Other_GetRepresentative(
 {
   return (
     NewlibReqSchedNameToIndex_Pre_Name_Other_Rep
-  ) NewlibReqSchedNameToIndex_GetRepresentative( ctx, 1 );
+  ) NewlibReqSchedNameToIndex_GetRepresentative( ctx, 2 );
 }
 
-static const uint8_t NewlibReqSchedNameToIndex_PreRepBase[] = { 0, 7 };
+static const uint8_t NewlibReqSchedNameToIndex_PreRepBase[] = { 0, 3, 10 };
 
-static const uint8_t NewlibReqSchedNameToIndex_PreRepStates[] = { 4, 2 };
+static const uint8_t NewlibReqSchedNameToIndex_PreRepStates[] = { 2, 4, 2 };
 
 static void NewlibReqSchedNameToIndex_ResetRepresentatives(
   NewlibReqSchedNameToIndex_Context *ctx
@@ -353,7 +366,7 @@ static void NewlibReqSchedNameToIndex_ResetRepresentatives(
 {
   size_t i;
 
-  for ( i = 0; i < 14; ++i ) {
+  for ( i = 0; i < 16; ++i ) {
     ctx->Map.rep_ran[ i ] = false;
   }
 }
@@ -368,7 +381,7 @@ static void NewlibReqSchedNameToIndex_MarkRepresentatives(
     return;
   }
 
-  for ( i = 0; i < 2; ++i ) {
+  for ( i = 0; i < 3; ++i ) {
     size_t rep;
 
     rep = NewlibReqSchedNameToIndex_PreRepBase[ i ] +
@@ -384,7 +397,7 @@ static void NewlibReqSchedNameToIndex_CheckRepresentatives(
 {
   size_t i;
 
-  for ( i = 0; i < 2; ++i ) {
+  for ( i = 0; i < 3; ++i ) {
     const uint8_t *offsets;
     const bool    *ran;
     size_t         state;
@@ -424,6 +437,35 @@ static void NewlibReqSchedNameToIndex_CheckRepresentatives(
 #endif
 
 static const char names[ 4 ][ 5 ] = { "A   ", "B   ", "C   ", "D   " };
+
+static void NewlibReqSchedNameToIndex_Pre_SchedulerName_Prepare(
+  NewlibReqSchedNameToIndex_Context          *ctx,
+  NewlibReqSchedNameToIndex_Pre_SchedulerName state
+)
+{
+  switch ( state ) {
+    case NewlibReqSchedNameToIndex_Pre_SchedulerName_NoZeroByte: {
+      /*
+       * While no name of a scheduler of the table of configured schedulers
+       * contains a zero byte.
+       */
+      ctx->expected_index = -3;
+      break;
+    }
+
+    case NewlibReqSchedNameToIndex_Pre_SchedulerName_ZeroByte: {
+      /*
+       * While the name of a scheduler of the table of configured schedulers
+       * contains a zero byte.
+       */
+      ctx->expected_index = -3;
+      break;
+    }
+
+    case NewlibReqSchedNameToIndex_Pre_SchedulerName_NA:
+      break;
+  }
+}
 
 static void NewlibReqSchedNameToIndex_Pre_Len_Prepare(
   NewlibReqSchedNameToIndex_Context *ctx,
@@ -500,13 +542,9 @@ static void NewlibReqSchedNameToIndex_Pre_Name_Prepare(
   switch ( state ) {
     case NewlibReqSchedNameToIndex_Pre_Name_Match: {
       /*
-       * While the name built from the string referenced by the `name`
-       * parameter is equal to the name of a scheduler of the table of
-       * configured schedulers, where the name consists of the first four
-       * characters of the string as unsigned 8-bit values with the first
-       * character in the most significant byte, and where each character at a
-       * position greater than or equal to the `len` parameter is replaced by
-       * zero.
+       * While the first four characters of the string referenced by the `name`
+       * parameter are the name of a scheduler of the table of configured
+       * schedulers.
        */
       switch (
         NewlibReqSchedNameToIndex_Pre_Name_Match_GetRepresentative( ctx )
@@ -528,13 +566,9 @@ static void NewlibReqSchedNameToIndex_Pre_Name_Prepare(
 
     case NewlibReqSchedNameToIndex_Pre_Name_Other: {
       /*
-       * While the name built from the string referenced by the `name`
-       * parameter is not equal to the name of a scheduler of the table of
-       * configured schedulers, where the name consists of the first four
-       * characters of the string as unsigned 8-bit values with the first
-       * character in the most significant byte, and where each character at a
-       * position greater than or equal to the `len` parameter is replaced by
-       * zero.
+       * While the first four characters of the string referenced by the `name`
+       * parameter are not the name of a scheduler of the table of configured
+       * schedulers.
        */
       switch (
         NewlibReqSchedNameToIndex_Pre_Name_Other_GetRepresentative( ctx )
@@ -551,15 +585,6 @@ static void NewlibReqSchedNameToIndex_Pre_Name_Prepare(
 
         case NewlibReqSchedNameToIndex_Pre_Name_Other_LastCharacter: {
           memcpy( ctx->text, "A  Z", 4 );
-          break;
-        }
-
-        case NewlibReqSchedNameToIndex_Pre_Name_Other_Truncated: {
-          if ( ctx->len >= 4 ) {
-            ctx->Map.skip_rep = true;
-          } else {
-            memcpy( ctx->text, names[ 0 ], 4 );
-          }
           break;
         }
       }
@@ -581,8 +606,11 @@ static void NewlibReqSchedNameToIndex_Post_Result_Check(
       /*
        * The return value of _Sched_Name_to_index() shall be the lowest index
        * of the schedulers of the table of configured schedulers whose name is
-       * equal to the name built from the string referenced by the `name`
-       * parameter.
+       * equal to the name which the directive builds from at most `len` and at
+       * most four characters of the string referenced by the `name` parameter,
+       * with the first character in the most significant byte, each character
+       * converted to an unsigned 8-bit value, and a zero byte for each missing
+       * character.
        */
       T_eq_int( ctx->result, ctx->expected_index );
       break;
@@ -623,14 +651,14 @@ static void NewlibReqSchedNameToIndex_Action(
 
 static const NewlibReqSchedNameToIndex_Entry
 NewlibReqSchedNameToIndex_Entries[] = {
-  { 0, 0, 0, NewlibReqSchedNameToIndex_Post_Result_None },
-  { 1, 0, 0, NewlibReqSchedNameToIndex_Post_Result_NA },
-  { 0, 0, 0, NewlibReqSchedNameToIndex_Post_Result_Index }
+  { 1, 0, 0, 0, NewlibReqSchedNameToIndex_Post_Result_NA },
+  { 0, 0, 0, 0, NewlibReqSchedNameToIndex_Post_Result_None },
+  { 0, 0, 0, 0, NewlibReqSchedNameToIndex_Post_Result_Index }
 };
 
 static const uint8_t
 NewlibReqSchedNameToIndex_Map[] = {
-  1, 0, 1, 0, 2, 0, 2, 0
+  1, 1, 1, 1, 2, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0
 };
 
 /* clang-format on */
@@ -642,10 +670,10 @@ static size_t NewlibReqSchedNameToIndex_Scope( void *arg, char *buf, size_t n )
   ctx = arg;
 
   if ( ctx->Map.in_action_loop ) {
-    size_t pcd[ 2 ];
+    size_t pcd[ 3 ];
     size_t i;
 
-    for ( i = 0; i < 2; ++i ) {
+    for ( i = 0; i < 3; ++i ) {
       pcd[ i ] = NewlibReqSchedNameToIndex_PreRepOffset[ i ]
                                                        [ ctx->Map.pcs[ i ] ] +
                  NewlibReqSchedNameToIndex_GetRepresentative( ctx, i );
@@ -680,8 +708,12 @@ static void NewlibReqSchedNameToIndex_TestVariant(
   NewlibReqSchedNameToIndex_Context *ctx
 )
 {
-  NewlibReqSchedNameToIndex_Pre_Len_Prepare( ctx, ctx->Map.pcs[ 0 ] );
-  NewlibReqSchedNameToIndex_Pre_Name_Prepare( ctx, ctx->Map.pcs[ 1 ] );
+  NewlibReqSchedNameToIndex_Pre_SchedulerName_Prepare(
+    ctx,
+    ctx->Map.pcs[ 0 ]
+  );
+  NewlibReqSchedNameToIndex_Pre_Len_Prepare( ctx, ctx->Map.pcs[ 1 ] );
+  NewlibReqSchedNameToIndex_Pre_Name_Prepare( ctx, ctx->Map.pcs[ 2 ] );
 
   if ( ctx->Map.skip_rep ) {
     return;
@@ -710,31 +742,38 @@ T_TEST_CASE_FIXTURE(
   NewlibReqSchedNameToIndex_ResetRepresentatives( ctx );
 
   for (
-    ctx->Map.pcs[ 0 ] = NewlibReqSchedNameToIndex_Pre_Len_Zero;
-    ctx->Map.pcs[ 0 ] < NewlibReqSchedNameToIndex_Pre_Len_NA;
+    ctx->Map.pcs[ 0 ] = NewlibReqSchedNameToIndex_Pre_SchedulerName_NoZeroByte;
+    ctx->Map.pcs[ 0 ] < NewlibReqSchedNameToIndex_Pre_SchedulerName_NA;
     ++ctx->Map.pcs[ 0 ]
   ) {
     for (
-      ctx->Map.pcs[ 1 ] = NewlibReqSchedNameToIndex_Pre_Name_Match;
-      ctx->Map.pcs[ 1 ] < NewlibReqSchedNameToIndex_Pre_Name_NA;
+      ctx->Map.pcs[ 1 ] = NewlibReqSchedNameToIndex_Pre_Len_Zero;
+      ctx->Map.pcs[ 1 ] < NewlibReqSchedNameToIndex_Pre_Len_NA;
       ++ctx->Map.pcs[ 1 ]
     ) {
-      ctx->Map.entry = NewlibReqSchedNameToIndex_PopEntry( ctx );
-
-      if ( ctx->Map.entry.Skip ) {
-        continue;
-      }
-
       for (
-        ctx->Map.rep = 0;
-        ctx->Map.rep < NewlibReqSchedNameToIndex_GetRepresentativeCount( ctx );
-        ++ctx->Map.rep
+        ctx->Map.pcs[ 2 ] = NewlibReqSchedNameToIndex_Pre_Name_Match;
+        ctx->Map.pcs[ 2 ] < NewlibReqSchedNameToIndex_Pre_Name_NA;
+        ++ctx->Map.pcs[ 2 ]
       ) {
-        ctx->Map.skip_rep = false;
-        NewlibReqSchedNameToIndex_Prepare( ctx );
-        NewlibReqSchedNameToIndex_TestVariant( ctx );
+        ctx->Map.entry = NewlibReqSchedNameToIndex_PopEntry( ctx );
 
-        NewlibReqSchedNameToIndex_MarkRepresentatives( ctx );
+        if ( ctx->Map.entry.Skip ) {
+          continue;
+        }
+
+        for (
+          ctx->Map.rep = 0;
+          ctx->Map.rep <
+          NewlibReqSchedNameToIndex_GetRepresentativeCount( ctx );
+          ++ctx->Map.rep
+        ) {
+          ctx->Map.skip_rep = false;
+          NewlibReqSchedNameToIndex_Prepare( ctx );
+          NewlibReqSchedNameToIndex_TestVariant( ctx );
+
+          NewlibReqSchedNameToIndex_MarkRepresentatives( ctx );
+        }
       }
     }
   }
