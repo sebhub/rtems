@@ -260,6 +260,14 @@
  */
 
 /**
+ * @file cpukit/libc/stdlib/environ.c
+ *
+ * @ingroup libcsupport
+ *
+ * @brief This source file contains the definition of environ.
+ */
+
+/**
  * @file cpukit/libc/string/explicit_bzero.c
  *
  * @ingroup libcsupport
