@@ -38,6 +38,8 @@
 #include <rtems.h>
 #include <sys/lock.h>
 
+#include "tx-support.h"
+
 #include <rtems/test.h>
 
 /**
@@ -54,14 +56,57 @@
  *   - Check that _Sched_Count() returned the count of scheduler instances
  *     configured by the test suite.
  *
+ * - Call _Sched_Index() with each scheduler of the table of configured
+ *   schedulers as the home scheduler of the calling thread. Move the processor
+ *   1 to the scheduler C and D, since a home scheduler needs a processor.
+ *
+ *   - Check that _Sched_Index() returned the position of the home scheduler of
+ *     the calling thread in the table.
+ *
  * @{
  */
 
 #if defined( RTEMS_SMP )
 #define SCHEDULER_COUNT 4
+
+static const rtems_id scheduler_ids[ SCHEDULER_COUNT ] =
+  { SCHEDULER_A_ID, SCHEDULER_B_ID, SCHEDULER_C_ID, SCHEDULER_D_ID };
 #else
 #define SCHEDULER_COUNT 1
 #endif
+
+static int CallSchedIndex( size_t i )
+{
+  int index;
+
+#if defined( RTEMS_SMP )
+  if ( i >= 2 ) {
+    RemoveProcessor( SCHEDULER_B_ID, 1 );
+    AddProcessor( scheduler_ids[ i ], 1 );
+  }
+
+  if ( i > 0 ) {
+    SetSelfScheduler( scheduler_ids[ i ], PRIO_NORMAL );
+  }
+#else
+  (void) i;
+#endif
+
+  index = _Sched_Index();
+
+#if defined( RTEMS_SMP )
+  if ( i > 0 ) {
+    RestoreRunnerScheduler();
+  }
+
+  if ( i >= 2 ) {
+    RemoveProcessor( scheduler_ids[ i ], 1 );
+    AddProcessor( SCHEDULER_B_ID, 1 );
+  }
+#endif
+
+  return index;
+}
 
 /**
  * @brief Call _Sched_Count().
@@ -80,11 +125,35 @@ static void NewlibValSched_Action_0( void )
 }
 
 /**
+ * @brief Call _Sched_Index() with each scheduler of the table of configured
+ *   schedulers as the home scheduler of the calling thread. Move the processor
+ *   1 to the scheduler C and D, since a home scheduler needs a processor.
+ */
+static void NewlibValSched_Action_1( void )
+{
+  int    index[ SCHEDULER_COUNT ];
+  size_t i;
+
+  for ( i = 0; i < SCHEDULER_COUNT; ++i ) {
+    index[ i ] = CallSchedIndex( i );
+  }
+
+  /*
+   * Check that _Sched_Index() returned the position of the home scheduler of
+   * the calling thread in the table.
+   */
+  for ( i = 0; i < SCHEDULER_COUNT; ++i ) {
+    T_eq_int( index[ i ], (int) i );
+  }
+}
+
+/**
  * @fn void T_case_body_NewlibValSched( void )
  */
 T_TEST_CASE( NewlibValSched )
 {
   NewlibValSched_Action_0();
+  NewlibValSched_Action_1();
 }
 
 /** @} */

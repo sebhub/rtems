@@ -35,7 +35,6 @@ source:
 - testsuites/validation/tc-pthread-self.c
 - testsuites/validation/tc-pthread-setname-np.c
 - testsuites/validation/tc-pthread-spin.c
-- testsuites/validation/tc-sched-index.c
 - testsuites/validation/tc-sched-name-to-index.c
 - testsuites/validation/tc-sched-processor-count.c
 - testsuites/validation/tc-sched-yield.c

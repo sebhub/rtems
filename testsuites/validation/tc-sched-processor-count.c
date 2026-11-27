@@ -35,8 +35,11 @@
 #include "config.h"
 #endif
 
+#include <limits.h>
 #include <rtems.h>
 #include <sys/lock.h>
+
+#include "tx-support.h"
 
 #include <rtems/test.h>
 
@@ -52,9 +55,15 @@
  */
 
 typedef enum {
-  NewlibReqSchedProcessorCount_Pre_Index_OneProcessor,
-  NewlibReqSchedProcessorCount_Pre_Index_TwoProcessors,
-  NewlibReqSchedProcessorCount_Pre_Index_Count,
+  NewlibReqSchedProcessorCount_Pre_Processors_None,
+  NewlibReqSchedProcessorCount_Pre_Processors_One,
+  NewlibReqSchedProcessorCount_Pre_Processors_Two,
+  NewlibReqSchedProcessorCount_Pre_Processors_NA
+} NewlibReqSchedProcessorCount_Pre_Processors;
+
+typedef enum {
+  NewlibReqSchedProcessorCount_Pre_Index_Valid,
+  NewlibReqSchedProcessorCount_Pre_Index_Invalid,
   NewlibReqSchedProcessorCount_Pre_Index_Negative,
   NewlibReqSchedProcessorCount_Pre_Index_NA
 } NewlibReqSchedProcessorCount_Pre_Index;
@@ -67,6 +76,7 @@ typedef enum {
 
 typedef struct {
   uint8_t Skip : 1;
+  uint8_t Pre_Processors_NA : 1;
   uint8_t Pre_Index_NA : 1;
   uint8_t Post_Result : 2;
 } NewlibReqSchedProcessorCount_Entry;
@@ -92,11 +102,39 @@ typedef struct {
    */
   int expected;
 
+  /**
+   * @brief This member contains the owner of each processor before the test
+   *   moved it.
+   */
+  rtems_id owner[ 3 ];
+
   struct {
+    /**
+     * @brief This member defines the pre-condition indices for the next
+     *   action.
+     */
+    size_t pci[ 2 ];
+
     /**
      * @brief This member defines the pre-condition states for the next action.
      */
-    size_t pcs[ 1 ];
+    size_t pcs[ 2 ];
+
+    /**
+     * @brief This member defines the representative index for the next action.
+     */
+    size_t rep;
+
+    /**
+     * @brief If this member is true, then the current run of the
+     *   representatives should be skipped.
+     */
+    bool skip_rep;
+
+    /**
+     * @brief This member records the representatives which ran.
+     */
+    bool rep_ran[ 11 ];
 
     /**
      * @brief If this member is true, then the test action loop is executed.
@@ -124,19 +162,326 @@ typedef struct {
 static NewlibReqSchedProcessorCount_Context
   NewlibReqSchedProcessorCount_Instance;
 
-static const char *const NewlibReqSchedProcessorCount_PreDesc_Index[] =
-  { "OneProcessor", "TwoProcessors", "Count", "Negative", "NA" };
+static const char *const NewlibReqSchedProcessorCount_PreDesc_Processors[] =
+  { "None", "One", "Two", "NA" };
+
+static const char *const NewlibReqSchedProcessorCount_PreDesc_Index[] = {
+  "ValidFirst",
+  "ValidLast",
+  "InvalidCount",
+  "InvalidMax",
+  "NegativeMinusOne",
+  "NegativeMin",
+  "NA"
+};
 
 static const char *const *const NewlibReqSchedProcessorCount_PreDesc[] = {
+  NewlibReqSchedProcessorCount_PreDesc_Processors,
   NewlibReqSchedProcessorCount_PreDesc_Index,
   NULL
 };
 
+typedef enum {
+  NewlibReqSchedProcessorCount_Pre_Index_Valid_First,
+  NewlibReqSchedProcessorCount_Pre_Index_Valid_Last
+} NewlibReqSchedProcessorCount_Pre_Index_Valid_Rep;
+
+typedef enum {
+  NewlibReqSchedProcessorCount_Pre_Index_Invalid_Count,
+  NewlibReqSchedProcessorCount_Pre_Index_Invalid_Max
+} NewlibReqSchedProcessorCount_Pre_Index_Invalid_Rep;
+
+typedef enum {
+  NewlibReqSchedProcessorCount_Pre_Index_Negative_MinusOne,
+  NewlibReqSchedProcessorCount_Pre_Index_Negative_Min
+} NewlibReqSchedProcessorCount_Pre_Index_Negative_Rep;
+
+static const uint8_t NewlibReqSchedProcessorCount_PreRepOffset_Processors[] =
+  { 0, 1, 2, 3, 4 };
+
+static const uint8_t NewlibReqSchedProcessorCount_PreRepOffset_Index[] =
+  { 0, 2, 4, 6, 7 };
+
+static const uint8_t *const NewlibReqSchedProcessorCount_PreRepOffset[] = {
+  NewlibReqSchedProcessorCount_PreRepOffset_Processors,
+  NewlibReqSchedProcessorCount_PreRepOffset_Index
+};
+
+static size_t NewlibReqSchedProcessorCount_GetRepresentativeCountOf(
+  const NewlibReqSchedProcessorCount_Context *ctx,
+  size_t                                      index
+)
+{
+  const uint8_t *offsets;
+  size_t         state;
+
+  offsets = NewlibReqSchedProcessorCount_PreRepOffset[ index ];
+  state = ctx->Map.pcs[ index ];
+
+  return offsets[ state + 1 ] - offsets[ state ];
+}
+
+static size_t NewlibReqSchedProcessorCount_GetRepresentative(
+  const NewlibReqSchedProcessorCount_Context *ctx,
+  size_t                                      index
+)
+{
+  size_t count;
+
+  count = NewlibReqSchedProcessorCount_GetRepresentativeCountOf( ctx, index );
+
+  if ( ctx->Map.rep < count ) {
+    return ctx->Map.rep;
+  }
+
+  return count - 1;
+}
+
+static size_t NewlibReqSchedProcessorCount_GetRepresentativeCount(
+  const NewlibReqSchedProcessorCount_Context *ctx
+)
+{
+  size_t count;
+  size_t i;
+
+  count = 1;
+
+  for ( i = 0; i < 2; ++i ) {
+    size_t count_of_condition;
+
+    count_of_condition = NewlibReqSchedProcessorCount_GetRepresentativeCountOf(
+      ctx,
+      i
+    );
+
+    if ( count_of_condition > count ) {
+      count = count_of_condition;
+    }
+  }
+
+  return count;
+}
+
+static NewlibReqSchedProcessorCount_Pre_Index_Valid_Rep
+NewlibReqSchedProcessorCount_Pre_Index_Valid_GetRepresentative(
+  const NewlibReqSchedProcessorCount_Context *ctx
+)
+{
+  return (
+    NewlibReqSchedProcessorCount_Pre_Index_Valid_Rep
+  ) NewlibReqSchedProcessorCount_GetRepresentative( ctx, 1 );
+}
+
+static NewlibReqSchedProcessorCount_Pre_Index_Invalid_Rep
+NewlibReqSchedProcessorCount_Pre_Index_Invalid_GetRepresentative(
+  const NewlibReqSchedProcessorCount_Context *ctx
+)
+{
+  return (
+    NewlibReqSchedProcessorCount_Pre_Index_Invalid_Rep
+  ) NewlibReqSchedProcessorCount_GetRepresentative( ctx, 1 );
+}
+
+static NewlibReqSchedProcessorCount_Pre_Index_Negative_Rep
+NewlibReqSchedProcessorCount_Pre_Index_Negative_GetRepresentative(
+  const NewlibReqSchedProcessorCount_Context *ctx
+)
+{
+  return (
+    NewlibReqSchedProcessorCount_Pre_Index_Negative_Rep
+  ) NewlibReqSchedProcessorCount_GetRepresentative( ctx, 1 );
+}
+
+static const uint8_t NewlibReqSchedProcessorCount_PreRepBase[] = { 0, 4 };
+
+static const uint8_t NewlibReqSchedProcessorCount_PreRepStates[] = { 3, 3 };
+
+static void NewlibReqSchedProcessorCount_ResetRepresentatives(
+  NewlibReqSchedProcessorCount_Context *ctx
+)
+{
+  size_t i;
+
+  for ( i = 0; i < 11; ++i ) {
+    ctx->Map.rep_ran[ i ] = false;
+  }
+}
+
+static void NewlibReqSchedProcessorCount_MarkRepresentatives(
+  NewlibReqSchedProcessorCount_Context *ctx
+)
+{
+  size_t i;
+
+  if ( ctx->Map.skip_rep ) {
+    return;
+  }
+
+  for ( i = 0; i < 2; ++i ) {
+    size_t rep;
+
+    rep = NewlibReqSchedProcessorCount_PreRepBase[ i ] +
+          NewlibReqSchedProcessorCount_PreRepOffset[ i ][ ctx->Map.pcs[ i ] ] +
+          NewlibReqSchedProcessorCount_GetRepresentative( ctx, i );
+    ctx->Map.rep_ran[ rep ] = true;
+  }
+}
+
+static void NewlibReqSchedProcessorCount_CheckRepresentatives(
+  const NewlibReqSchedProcessorCount_Context *ctx
+)
+{
+  size_t i;
+
+  for ( i = 0; i < 2; ++i ) {
+    const uint8_t *offsets;
+    const bool    *ran;
+    size_t         state;
+
+    offsets = NewlibReqSchedProcessorCount_PreRepOffset[ i ];
+    ran = &ctx->Map.rep_ran[ NewlibReqSchedProcessorCount_PreRepBase[ i ] ];
+
+    for (
+      state = 0; state < NewlibReqSchedProcessorCount_PreRepStates[ i ];
+      ++state
+    ) {
+      size_t k;
+      bool   any;
+
+      any = false;
+
+      for ( k = offsets[ state ]; k < offsets[ state + 1 ]; ++k ) {
+        any = any || ran[ k ];
+      }
+
+      if ( any ) {
+        for ( k = offsets[ state ]; k < offsets[ state + 1 ]; ++k ) {
+          T_quiet_true(
+            ran[ k ],
+            "representative %s did not run",
+            NewlibReqSchedProcessorCount_PreDesc[ i ][ k ]
+          );
+        }
+      }
+    }
+  }
+}
+
+typedef NewlibReqSchedProcessorCount_Context Context;
+
 #if defined( RTEMS_SMP )
 #define SCHEDULER_COUNT 4
+
+static const rtems_id scheduler_ids[ SCHEDULER_COUNT ] =
+  { SCHEDULER_A_ID, SCHEDULER_B_ID, SCHEDULER_C_ID, SCHEDULER_D_ID };
+
+static void MoveProcessor( Context *ctx, uint32_t cpu, rtems_id to )
+{
+  rtems_status_code sc;
+  rtems_id          from;
+
+  sc = rtems_scheduler_ident_by_processor( cpu, &from );
+  T_quiet_rsc_success( sc );
+
+  if ( from != to ) {
+    RemoveProcessor( from, cpu );
+    AddProcessor( to, cpu );
+    ctx->owner[ cpu ] = from;
+  }
+}
+
+static void RestoreProcessors( Context *ctx )
+{
+  uint32_t cpu;
+
+  for ( cpu = 1; cpu < RTEMS_ARRAY_SIZE( ctx->owner ); ++cpu ) {
+    if ( ctx->owner[ cpu ] != 0 ) {
+      rtems_status_code sc;
+      rtems_id          to;
+
+      sc = rtems_scheduler_ident_by_processor( cpu, &to );
+      T_quiet_rsc_success( sc );
+      RemoveProcessor( to, cpu );
+      AddProcessor( ctx->owner[ cpu ], cpu );
+    }
+  }
+}
+
+static bool SelectScheduler( Context *ctx, int index )
+{
+  rtems_id id;
+  int      needed;
+  uint32_t cpu;
+
+  id = scheduler_ids[ index ];
+
+  /* The scheduler A owns the processor 0 */
+  needed = ctx->expected;
+
+  if ( id == SCHEDULER_A_ID ) {
+    --needed;
+  }
+
+  if (
+    needed < 0 || (uint32_t) needed >= rtems_scheduler_get_processor_maximum()
+  ) {
+    return false;
+  }
+
+  for ( cpu = 1; cpu <= (uint32_t) needed; ++cpu ) {
+    MoveProcessor( ctx, cpu, id );
+  }
+
+  ctx->index = index;
+  return true;
+}
 #else
 #define SCHEDULER_COUNT 1
+
+static bool SelectScheduler( Context *ctx, int index )
+{
+  ctx->index = index;
+  return ctx->expected == 1;
+}
 #endif
+
+static void NewlibReqSchedProcessorCount_Pre_Processors_Prepare(
+  NewlibReqSchedProcessorCount_Context       *ctx,
+  NewlibReqSchedProcessorCount_Pre_Processors state
+)
+{
+  switch ( state ) {
+    case NewlibReqSchedProcessorCount_Pre_Processors_None: {
+      /*
+       * While the scheduler instance specified by the `index` parameter owns
+       * no processor.
+       */
+      ctx->expected = 0;
+      break;
+    }
+
+    case NewlibReqSchedProcessorCount_Pre_Processors_One: {
+      /*
+       * While the scheduler instance specified by the `index` parameter owns
+       * exactly one processor.
+       */
+      ctx->expected = 1;
+      break;
+    }
+
+    case NewlibReqSchedProcessorCount_Pre_Processors_Two: {
+      /*
+       * While the scheduler instance specified by the `index` parameter owns
+       * exactly two processors.
+       */
+      ctx->expected = 2;
+      break;
+    }
+
+    case NewlibReqSchedProcessorCount_Pre_Processors_NA:
+      break;
+  }
+}
 
 static void NewlibReqSchedProcessorCount_Pre_Index_Prepare(
   NewlibReqSchedProcessorCount_Context  *ctx,
@@ -144,38 +489,49 @@ static void NewlibReqSchedProcessorCount_Pre_Index_Prepare(
 )
 {
   switch ( state ) {
-    case NewlibReqSchedProcessorCount_Pre_Index_OneProcessor: {
+    case NewlibReqSchedProcessorCount_Pre_Index_Valid: {
       /*
-       * While the `index` parameter is the index of a scheduler instance which
-       * owns exactly one processor.
+       * While the `index` parameter is greater than or equal to zero and less
+       * than the count of scheduler instances.
        */
-      /* Scheduler A owns the processor with index zero */
-      ctx->index = 0;
-      ctx->expected = 1;
-      break;
-    }
+      switch (
+        NewlibReqSchedProcessorCount_Pre_Index_Valid_GetRepresentative( ctx )
+      ) {
+        case NewlibReqSchedProcessorCount_Pre_Index_Valid_First: {
+          if ( !SelectScheduler( ctx, 0 ) ) {
+            ctx->Map.skip_rep = true;
+          }
+          break;
+        }
 
-    case NewlibReqSchedProcessorCount_Pre_Index_TwoProcessors: {
-      /*
-       * While the `index` parameter is the index of a scheduler instance which
-       * owns exactly two processors.
-       */
-      /* Scheduler C owns the processors with the indices two and three */
-      if ( rtems_scheduler_get_processor_maximum() < 4 ) {
-        ctx->Map.skip = true;
+        case NewlibReqSchedProcessorCount_Pre_Index_Valid_Last: {
+          if ( !SelectScheduler( ctx, SCHEDULER_COUNT - 1 ) ) {
+            ctx->Map.skip_rep = true;
+          }
+          break;
+        }
       }
-
-      ctx->index = 2;
-      ctx->expected = 2;
       break;
     }
 
-    case NewlibReqSchedProcessorCount_Pre_Index_Count: {
+    case NewlibReqSchedProcessorCount_Pre_Index_Invalid: {
       /*
-       * While the `index` parameter is equal to the count of scheduler
-       * instances.
+       * While the `index` parameter is greater than or equal to the count of
+       * scheduler instances.
        */
-      ctx->index = SCHEDULER_COUNT;
+      switch (
+        NewlibReqSchedProcessorCount_Pre_Index_Invalid_GetRepresentative( ctx )
+      ) {
+        case NewlibReqSchedProcessorCount_Pre_Index_Invalid_Count: {
+          ctx->index = SCHEDULER_COUNT;
+          break;
+        }
+
+        case NewlibReqSchedProcessorCount_Pre_Index_Invalid_Max: {
+          ctx->index = INT_MAX;
+          break;
+        }
+      }
       break;
     }
 
@@ -183,7 +539,21 @@ static void NewlibReqSchedProcessorCount_Pre_Index_Prepare(
       /*
        * While the `index` parameter is negative.
        */
-      ctx->index = -1;
+      switch (
+        NewlibReqSchedProcessorCount_Pre_Index_Negative_GetRepresentative(
+          ctx
+        )
+      ) {
+        case NewlibReqSchedProcessorCount_Pre_Index_Negative_MinusOne: {
+          ctx->index = -1;
+          break;
+        }
+
+        case NewlibReqSchedProcessorCount_Pre_Index_Negative_Min: {
+          ctx->index = INT_MIN;
+          break;
+        }
+      }
       break;
     }
 
@@ -221,6 +591,17 @@ static void NewlibReqSchedProcessorCount_Post_Result_Check(
   }
 }
 
+static void NewlibReqSchedProcessorCount_Prepare(
+  NewlibReqSchedProcessorCount_Context *ctx
+)
+{
+  ctx->index = -2;
+  ctx->result = -3;
+  ctx->owner[ 0 ] = 0;
+  ctx->owner[ 1 ] = 0;
+  ctx->owner[ 2 ] = 0;
+}
+
 static void NewlibReqSchedProcessorCount_Action(
   NewlibReqSchedProcessorCount_Context *ctx
 )
@@ -228,17 +609,29 @@ static void NewlibReqSchedProcessorCount_Action(
   ctx->result = _Sched_Processor_count( ctx->index );
 }
 
+static void NewlibReqSchedProcessorCount_Cleanup(
+  NewlibReqSchedProcessorCount_Context *ctx
+)
+{
+  #if defined( RTEMS_SMP )
+  RestoreProcessors( ctx );
+  #else
+  (void) ctx;
+  #endif
+}
+
 /* clang-format off */
 
 static const NewlibReqSchedProcessorCount_Entry
 NewlibReqSchedProcessorCount_Entries[] = {
-  { 0, 0, NewlibReqSchedProcessorCount_Post_Result_ProcessorCount },
-  { 0, 0, NewlibReqSchedProcessorCount_Post_Result_Zero }
+  { 1, 0, 0, NewlibReqSchedProcessorCount_Post_Result_NA },
+  { 0, 0, 0, NewlibReqSchedProcessorCount_Post_Result_ProcessorCount },
+  { 0, 1, 0, NewlibReqSchedProcessorCount_Post_Result_Zero }
 };
 
 static const uint8_t
 NewlibReqSchedProcessorCount_Map[] = {
-  0, 0, 1, 1
+  1, 2, 2, 1, 0, 0, 1, 0, 0
 };
 
 /* clang-format on */
@@ -254,12 +647,16 @@ static size_t NewlibReqSchedProcessorCount_Scope(
   ctx = arg;
 
   if ( ctx->Map.in_action_loop ) {
-    return T_get_scope(
-      NewlibReqSchedProcessorCount_PreDesc,
-      buf,
-      n,
-      ctx->Map.pcs
-    );
+    size_t pcd[ 2 ];
+    size_t i;
+
+    for ( i = 0; i < 2; ++i ) {
+      pcd[ i ] =
+        NewlibReqSchedProcessorCount_PreRepOffset[ i ][ ctx->Map.pcs[ i ] ] +
+        NewlibReqSchedProcessorCount_GetRepresentative( ctx, i );
+    }
+
+    return T_get_scope( NewlibReqSchedProcessorCount_PreDesc, buf, n, pcd );
   }
 
   return 0;
@@ -273,17 +670,6 @@ static T_fixture NewlibReqSchedProcessorCount_Fixture = {
   .initial_context = &NewlibReqSchedProcessorCount_Instance
 };
 
-static const uint8_t NewlibReqSchedProcessorCount_Weights[] = { 1 };
-
-static void NewlibReqSchedProcessorCount_Skip(
-  NewlibReqSchedProcessorCount_Context *ctx,
-  size_t                                index
-)
-{
-  (void) ctx;
-  (void) index;
-}
-
 static inline NewlibReqSchedProcessorCount_Entry
 NewlibReqSchedProcessorCount_PopEntry(
   NewlibReqSchedProcessorCount_Context *ctx
@@ -291,33 +677,36 @@ NewlibReqSchedProcessorCount_PopEntry(
 {
   size_t index;
 
-  if ( ctx->Map.skip ) {
-    size_t i;
-
-    ctx->Map.skip = false;
-    index = 0;
-
-    for ( i = 0; i < 1; ++i ) {
-      index += NewlibReqSchedProcessorCount_Weights[ i ] * ctx->Map.pcs[ i ];
-    }
-  } else {
-    index = ctx->Map.index;
-  }
-
+  index = ctx->Map.index;
   ctx->Map.index = index + 1;
-
   return NewlibReqSchedProcessorCount_Entries
     [ NewlibReqSchedProcessorCount_Map[ index ] ];
+}
+
+static void NewlibReqSchedProcessorCount_SetPreConditionStates(
+  NewlibReqSchedProcessorCount_Context *ctx
+)
+{
+  if ( ctx->Map.entry.Pre_Processors_NA ) {
+    ctx->Map.pcs[ 0 ] = NewlibReqSchedProcessorCount_Pre_Processors_NA;
+  } else {
+    ctx->Map.pcs[ 0 ] = ctx->Map.pci[ 0 ];
+  }
+
+  ctx->Map.pcs[ 1 ] = ctx->Map.pci[ 1 ];
 }
 
 static void NewlibReqSchedProcessorCount_TestVariant(
   NewlibReqSchedProcessorCount_Context *ctx
 )
 {
-  NewlibReqSchedProcessorCount_Pre_Index_Prepare( ctx, ctx->Map.pcs[ 0 ] );
+  NewlibReqSchedProcessorCount_Pre_Processors_Prepare(
+    ctx,
+    ctx->Map.pcs[ 0 ]
+  );
+  NewlibReqSchedProcessorCount_Pre_Index_Prepare( ctx, ctx->Map.pcs[ 1 ] );
 
-  if ( ctx->Map.skip ) {
-    NewlibReqSchedProcessorCount_Skip( ctx, 0 );
+  if ( ctx->Map.skip_rep ) {
     return;
   }
 
@@ -341,16 +730,43 @@ T_TEST_CASE_FIXTURE(
   ctx = T_fixture_context();
   ctx->Map.in_action_loop = true;
   ctx->Map.index = 0;
-  ctx->Map.skip = false;
+  NewlibReqSchedProcessorCount_ResetRepresentatives( ctx );
 
   for (
-    ctx->Map.pcs[ 0 ] = NewlibReqSchedProcessorCount_Pre_Index_OneProcessor;
-    ctx->Map.pcs[ 0 ] < NewlibReqSchedProcessorCount_Pre_Index_NA;
-    ++ctx->Map.pcs[ 0 ]
+    ctx->Map.pci[ 0 ] = NewlibReqSchedProcessorCount_Pre_Processors_None;
+    ctx->Map.pci[ 0 ] < NewlibReqSchedProcessorCount_Pre_Processors_NA;
+    ++ctx->Map.pci[ 0 ]
   ) {
-    ctx->Map.entry = NewlibReqSchedProcessorCount_PopEntry( ctx );
-    NewlibReqSchedProcessorCount_TestVariant( ctx );
+    for (
+      ctx->Map.pci[ 1 ] = NewlibReqSchedProcessorCount_Pre_Index_Valid;
+      ctx->Map.pci[ 1 ] < NewlibReqSchedProcessorCount_Pre_Index_NA;
+      ++ctx->Map.pci[ 1 ]
+    ) {
+      ctx->Map.entry = NewlibReqSchedProcessorCount_PopEntry( ctx );
+
+      if ( ctx->Map.entry.Skip ) {
+        continue;
+      }
+
+      NewlibReqSchedProcessorCount_SetPreConditionStates( ctx );
+
+      for (
+        ctx->Map.rep = 0;
+        ctx->Map.rep <
+        NewlibReqSchedProcessorCount_GetRepresentativeCount( ctx );
+        ++ctx->Map.rep
+      ) {
+        ctx->Map.skip_rep = false;
+        NewlibReqSchedProcessorCount_Prepare( ctx );
+        NewlibReqSchedProcessorCount_TestVariant( ctx );
+        NewlibReqSchedProcessorCount_Cleanup( ctx );
+
+        NewlibReqSchedProcessorCount_MarkRepresentatives( ctx );
+      }
+    }
   }
+
+  NewlibReqSchedProcessorCount_CheckRepresentatives( ctx );
 }
 
 /** @} */
