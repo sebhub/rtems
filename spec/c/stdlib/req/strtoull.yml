@@ -1,0 +1,1294 @@
+SPDX-License-Identifier: CC-BY-SA-4.0 OR BSD-2-Clause
+copyrights:
+- Copyright (C) 2026 OHB System AG
+- Copyright (C) 2026 embedded brains GmbH & Co. KG
+enabled-by: true
+functional-type: action
+links:
+- role: interface-function
+  uid: ../if/strtoull
+- role: reference
+  uid: /ref/std/posix-2024/strtoull
+post-conditions:
+- name: Result
+  states:
+  - name: Zero
+    test-code: |
+      T_eq_ull( ctx->retval, 0 );
+    text: |
+      The ${/glossary/returnvalue:/term} of ${../if/strtoull:/name} shall be zero.
+  - name: Value
+    test-code: |
+      T_eq_ull( ctx->retval, ctx->expected );
+    text: |
+      The ${/glossary/returnvalue:/term} of ${../if/strtoull:/name} shall be the
+      value which the digits of the string express.
+  - name: Negated
+    test-code: |
+      T_eq_ull( ctx->retval, 0 - ctx->expected );
+    text: |
+      The ${/glossary/returnvalue:/term} of ${../if/strtoull:/name} shall be the
+      negation of the value which the digits of the string express, computed in the
+      arithmetic of the type unsigned long long.
+  - name: Max
+    test-code: |
+      T_eq_ull( ctx->retval, ULLONG_MAX );
+    text: |
+      The ${/glossary/returnvalue:/term} of ${../if/strtoull:/name} shall be
+      ${/c/if/ullong_max:/name}.
+  test-epilogue: null
+  test-prologue: null
+- name: End
+  states:
+  - name: Nptr
+    test-code: |
+      T_eq_ptr( ctx->end, ctx->nptr );
+    text: |
+      The value of the object referenced by the ${../if/strtoull:/params[1]/name}
+      parameter shall be equal to the value of the ${../if/strtoull:/params[0]/name}
+      parameter.
+  - name: Converted
+    test-code: |
+      T_eq_ptr( ctx->end, ctx->expected_end );
+    text: |
+      The value of the object referenced by the ${../if/strtoull:/params[1]/name}
+      parameter shall be the address of the first character of the string after the
+      converted characters.
+  test-epilogue: null
+  test-prologue: null
+- name: Errno
+  states:
+  - name: Nop
+    test-code: |
+      T_eq_int( ctx->errno_value, -1 );
+    text: |
+      The value of ${/c/errno/if/errno:/name} shall not be modified.
+  - name: Inval
+    test-code: |
+      T_eq_int( ctx->errno_value, EINVAL );
+    text: |
+      The value of ${/c/errno/if/errno:/name} shall be ${/c/errno/if/einval:/name}.
+  - name: Range
+    test-code: |
+      T_eq_int( ctx->errno_value, ERANGE );
+    text: |
+      The value of ${/c/errno/if/errno:/name} shall be ${/c/errno/if/erange:/name}.
+  test-epilogue: null
+  test-prologue: null
+pre-conditions:
+- name: Base
+  states:
+  - name: Invalid
+    representatives:
+    - name: Min
+      test-code: |
+        ctx->base = INT_MIN;
+    - name: MinusOne
+      test-code: |
+        ctx->base = -1;
+    - name: One
+      test-code: |
+        ctx->base = 1;
+    - name: ThirtySeven
+      test-code: |
+        ctx->base = 37;
+    - name: Max
+      test-code: |
+        ctx->base = INT_MAX;
+    test-code: null
+    text: |
+      While the ${../if/strtoull:/params[2]/name} parameter is less than zero, equal
+      to one, or greater than 36.
+  - name: Zero
+    test-code: |
+      ctx->base = 0;
+    text: |
+      While the ${../if/strtoull:/params[2]/name} parameter is equal to zero.
+  - name: Two
+    test-code: |
+      ctx->base = 2;
+    text: |
+      While the ${../if/strtoull:/params[2]/name} parameter is equal to two.
+  - name: Ten
+    test-code: |
+      ctx->base = 10;
+    text: |
+      While the ${../if/strtoull:/params[2]/name} parameter is equal to ten.
+  - name: Sixteen
+    test-code: |
+      ctx->base = 16;
+    text: |
+      While the ${../if/strtoull:/params[2]/name} parameter is equal to sixteen.
+  - name: XDigit
+    representatives:
+    - name: ThirtyFour
+      test-code: |
+        ctx->base = 34;
+    - name: ThirtySix
+      test-code: |
+        ctx->base = 36;
+    test-code: null
+    text: |
+      While the ${../if/strtoull:/params[2]/name} parameter is greater than or equal
+      to 34 and less than or equal to 36.
+  test-epilogue: null
+  test-prologue: null
+- name: EndPtr
+  states:
+  - name: 'Null'
+    test-code: |
+      ctx->endptr = NULL;
+    text: |
+      While the ${../if/strtoull:/params[1]/name} parameter is ${/c/if/null:/name}.
+  - name: Ref
+    test-code: |
+      ctx->endptr = &ctx->end;
+    text: |
+      While the ${../if/strtoull:/params[1]/name} parameter references an object.
+  test-epilogue: null
+  test-prologue: null
+- name: Space
+  states:
+  - name: None
+    test-code: |
+      ctx->space = false;
+    text: |
+      While the string does not start with a ${/c/ctype/glossary/white-space:/term}.
+  - name: Some
+    test-code: |
+      ctx->space = true;
+    text: |
+      While the string starts with six ${/c/ctype/glossary/white-space:/term}s, which
+      are a space, a horizontal tab, a newline, a vertical tab, a form feed and a
+      carriage return, in this order.
+  test-epilogue: null
+  test-prologue: null
+- name: Sign
+  states:
+  - name: None
+    test-code: |
+      ctx->sign = '\0';
+    text: |
+      While the first character of the string, which is not a
+      ${/c/ctype/glossary/white-space:/term}, is neither a plus sign nor a minus
+      sign.
+  - name: Plus
+    test-code: |
+      ctx->sign = '+';
+    text: |
+      While the first character of the string, which is not a
+      ${/c/ctype/glossary/white-space:/term}, is a plus sign.
+  - name: Minus
+    test-code: |
+      ctx->sign = '-';
+    text: |
+      While the first character of the string, which is not a
+      ${/c/ctype/glossary/white-space:/term}, is a minus sign.
+  test-epilogue: null
+  test-prologue: null
+- name: Prefix
+  states:
+  - name: None
+    test-code: |
+      ctx->prefix = PREFIX_NONE;
+    text: |
+      While the string contains no prefix after its sign.
+  - name: Zero
+    test-code: |
+      ctx->prefix = PREFIX_ZERO;
+    text: |
+      While the string contains the character `0` as prefix after its sign.
+  - name: Hex
+    test-code: |
+      ctx->prefix = PREFIX_HEX;
+    text: |
+      While the string contains the characters `0x` as prefix after its sign.
+  - name: HexUpper
+    test-code: |
+      ctx->prefix = PREFIX_HEX_UPPER;
+    text: |
+      While the string contains the characters `0X` as prefix after its sign.
+  - name: HexNoDigit
+    test-code: |
+      ctx->prefix = PREFIX_HEX_NO_DIGIT;
+    text: |
+      While the characters of the string after its sign are `0xg`.
+  test-epilogue: null
+  test-prologue: null
+- name: Value
+  states:
+  - name: None
+    test-code: |
+      ctx->value = VALUE_NONE;
+    text: |
+      While the string contains no digit after its sign and its prefix.
+  - name: InRange
+    representatives:
+    - name: Zero
+      test-code: |
+        ctx->value = VALUE_ZERO;
+    - name: One
+      test-code: |
+        ctx->value = VALUE_ONE;
+    - name: Below
+      test-code: |
+        ctx->value = VALUE_BELOW;
+    - name: Max
+      test-code: |
+        ctx->value = VALUE_MAX;
+    test-code: null
+    text: |
+      While the digits of the string after its sign and its prefix express a value
+      which is less than or equal to ${/c/if/ullong_max:/name}.
+  - name: AboveMax
+    representatives:
+    - name: LastDigit
+      test-code: |
+        ctx->value = VALUE_ABOVE;
+    - name: MoreDigits
+      test-code: |
+        ctx->value = VALUE_ABOVE_MORE;
+    test-code: null
+    text: |
+      While the digits of the string after its sign and its prefix express a value
+      which is greater than ${/c/if/ullong_max:/name}.
+  test-epilogue: null
+  test-prologue: null
+- name: Tail
+  states:
+  - name: None
+    test-code: |
+      ctx->tail = TAIL_NONE;
+    text: |
+      While the string ends after its digits.
+  - name: Symbol
+    test-code: |
+      ctx->tail = TAIL_SYMBOL;
+    text: |
+      While the string contains the character `!` after its digits, and ends
+      thereafter.
+  - name: BeyondBase
+    test-code: |
+      ctx->tail = TAIL_BEYOND_BASE;
+    text: |
+      While the string contains after its digits a character whose digit value is
+      equal to the base of the conversion, and ends thereafter.
+  - name: HighBit
+    test-code: |
+      ctx->tail = TAIL_HIGH_BIT;
+    text: |
+      While the string contains the character with the code 0xE9 after its digits,
+      and ends thereafter.
+  test-epilogue: null
+  test-prologue: null
+- name: Letters
+  states:
+  - name: Lower
+    test-code: |
+      ctx->upper = false;
+    text: |
+      While the letters among the digits of the string are lower case.
+  - name: Upper
+    test-code: |
+      ctx->upper = true;
+    text: |
+      While the letters among the digits of the string are upper case.
+  test-epilogue: null
+  test-prologue: null
+rationale: |
+  ${/ref/std/posix-2024/strtoull:/name} requires the function to convert the
+  initial part of the string, which consists of optional white space, an optional
+  sign and digits in the base, to an unsigned long long integer. A minus sign
+  negates the value. A value out of range gives ${/c/if/ullong_max:/name} and
+  ${/c/errno/if/erange:/name}. The page allows ${/c/errno/if/einval:/name} for an
+  unsupported base, but states neither the result nor the end pointer for it, nor
+  for `0x` without a hexadecimal digit, so this requirement states the behaviour
+  of the implementation for them.
+
+  The qualified configuration uses `cpukit/libc/stdlib/strtoull.c`, the other
+  configurations use the function of Newlib. Newlib does not check the base and
+  takes `0x` without a digit as prefix, so the transition map uses `RTEMS_QUAL`
+  for the state HexNoDigit and for the state Invalid of the dimension Base, which
+  the other configurations skip with the reason NoBaseCheck.
+
+  The test builds the string from white space, sign, prefix, digits and tail, and
+  writes the digits in the base of the conversion. The state Some holds the six
+  white-space characters of the C locale. The state Invalid holds the three
+  conditions of the base check and takes the bases -1, one and 37 at the edges of
+  the check and the minimum and maximum of type int. The state XDigit takes the
+  bases 34 and 36, for which the letter x is a digit. The state InRange takes the
+  values zero, one, a value between one and the maximum, and the maximum. The
+  state AboveMax takes a value which exceeds the maximum at the last digit and
+  one which exceeds it before further digits, so both limit checks of the
+  conversion are covered. The state HighBit puts a character with the most
+  significant bit set after a sign and after digits, and the test action checks
+  each of the 128 characters from 0x80 up to 0xff in this place, since the
+  classification of a character read as a negative number depends on the bytes
+  before the character class table.
+
+  The values of the dimension Value are tested with each base. The other
+  dimensions are tested with the base ten, since the white space, the sign and
+  the tail are handled before and after the digit loop independently of the base,
+  and the null end pointer is combined with each place where the function stores
+  the end pointer. The skip reason Independent covers the other combinations. The
+  state XDigit has no state BeyondBase, since no character has the digit value
+  36\.
+requirement-type: functional
+skip-reasons:
+  Independent: |
+    The implementation handles the other combinations of states by the code which
+    the tested combinations execute, so the test does not combine all states.
+  NoBaseCheck: |
+    The ${../if/strtoull:/name} function of Newlib does not check the
+    ${../if/strtoull:/params[2]/name} parameter.
+test-action: |
+  if ( ctx->tail == TAIL_HIGH_BIT ) {
+    CheckAllHighBitCharacters( ctx );
+  }
+
+  Build( ctx );
+  ctx->end = (char *) ctx;
+  errno = -1;
+  ctx->retval = strtoull( ctx->nptr, ctx->endptr, ctx->base );
+  ctx->errno_value = errno;
+test-brief: null
+test-cleanup: |
+  errno = ctx->saved_errno;
+test-context:
+- brief: |
+    This member specifies the ${../if/strtoull:/params[0]/name} parameter value.
+  description: null
+  member: |
+    const char *nptr
+- brief: |
+    This member specifies the ${../if/strtoull:/params[1]/name} parameter value.
+  description: null
+  member: |
+    char **endptr
+- brief: |
+    This member specifies the ${../if/strtoull:/params[2]/name} parameter value.
+  description: null
+  member: |
+    int base
+- brief: |
+    This member contains the return value.
+  description: null
+  member: |
+    unsigned long long retval
+- brief: |
+    This member contains the object which the ${../if/strtoull:/params[1]/name}
+    parameter references, if it is not null.
+  description: null
+  member: |
+    char *end
+- brief: |
+    This member is true, if the string starts with white-space characters.
+  description: null
+  member: |
+    bool space
+- brief: |
+    This member contains the sign character of the string, or zero, if the string
+    has no sign.
+  description: null
+  member: |
+    char sign
+- brief: |
+    This member specifies the kind of the prefix of the string.
+  description: null
+  member: |
+    int prefix
+- brief: |
+    This member specifies the kind of the value which the digits of the string
+    express.
+  description: null
+  member: |
+    int value
+- brief: |
+    This member specifies the kind of the characters after the digits of the
+    string.
+  description: null
+  member: |
+    int tail
+- brief: |
+    This member is true, if the letters among the digits are upper case.
+  description: null
+  member: |
+    bool upper
+- brief: |
+    This member contains the character of the tail with the most significant bit
+    set.
+  description: null
+  member: |
+    char high_bit
+- brief: |
+    This member contains the value which the digits of the string express.
+  description: null
+  member: |
+    unsigned long long expected
+- brief: |
+    This member contains the address of the first character after the converted
+    characters.
+  description: null
+  member: |
+    const char *expected_end
+- brief: |
+    This member provides the storage of the string.
+  description: null
+  member: |
+    char buffer[ 80 ]
+- brief: |
+    This member contains the value of ${/c/errno/if/errno:/name} after the
+    ${../if/strtoull:/name} call.
+  description: null
+  member: |
+    int errno_value
+- brief: |
+    This member contains the value of ${/c/errno/if/errno:/name} before the test
+    case.
+  description: null
+  member: |
+    int saved_errno
+test-context-support: null
+test-description: null
+test-header: null
+test-includes:
+- errno.h
+- limits.h
+- stdbool.h
+- stdlib.h
+- string.h
+test-local-includes: []
+test-prepare: |
+  ctx->nptr = NULL;
+  ctx->endptr = &ctx->end;
+  ctx->base = 10;
+  ctx->retval = 0x5a5a5a5a5a5a5a5aULL;
+  ctx->space = false;
+  ctx->sign = '\0';
+  ctx->prefix = PREFIX_NONE;
+  ctx->value = VALUE_ONE;
+  ctx->tail = TAIL_NONE;
+  ctx->upper = false;
+  ctx->high_bit = (char) 0xe9;
+  ctx->errno_value = 0;
+test-setup:
+  brief: null
+  code: |
+    ctx->saved_errno = errno;
+  description: null
+test-stop: null
+test-support: |
+  typedef ${.:/test-context-type} Context;
+
+  enum {
+    PREFIX_NONE,
+    PREFIX_ZERO,
+    PREFIX_HEX,
+    PREFIX_HEX_UPPER,
+    PREFIX_HEX_NO_DIGIT
+  };
+
+  enum {
+    VALUE_NONE,
+    VALUE_ZERO,
+    VALUE_ONE,
+    VALUE_BELOW,
+    VALUE_MAX,
+    VALUE_ABOVE,
+    VALUE_ABOVE_MORE
+  };
+
+  enum { TAIL_NONE, TAIL_SYMBOL, TAIL_BEYOND_BASE, TAIL_HIGH_BIT };
+
+  #define VALUE_BELOW_MAX 0x1a2b3c4d5eULL
+
+  static char DigitChar( unsigned int digit, bool upper )
+  {
+    if ( digit < 10 ) {
+      return (char) ( '0' + digit );
+    }
+
+    return (char) ( ( upper ? 'A' : 'a' ) + ( digit - 10 ) );
+  }
+
+  static unsigned int DigitValue( char c )
+  {
+    if ( c >= '0' && c <= '9' ) {
+      return (unsigned int) ( c - '0' );
+    }
+
+    if ( c >= 'A' && c <= 'Z' ) {
+      return (unsigned int) ( c - 'A' ) + 10;
+    }
+
+    return (unsigned int) ( c - 'a' ) + 10;
+  }
+
+  static char *AppendDigits(
+    char              *p,
+    unsigned long long value,
+    unsigned int       base,
+    bool               upper
+  )
+  {
+    char   digits[ 65 ];
+    size_t n;
+
+    n = 0;
+
+    do {
+      digits[ n ] = DigitChar( (unsigned int) ( value % base ), upper );
+      ++n;
+      value /= base;
+    } while ( value != 0 );
+
+    while ( n > 0 ) {
+      --n;
+      *p = digits[ n ];
+      ++p;
+    }
+
+    return p;
+  }
+
+  static unsigned int GetConversionBase( const Context *ctx )
+  {
+    if ( ctx->base >= 2 && ctx->base <= 36 ) {
+      return (unsigned int) ctx->base;
+    }
+
+    if ( ctx->base == 0 ) {
+      if ( ctx->prefix == PREFIX_HEX || ctx->prefix == PREFIX_HEX_UPPER ) {
+        return 16;
+      }
+
+      if ( ctx->prefix == PREFIX_ZERO ) {
+        return 8;
+      }
+    }
+
+    return 10;
+  }
+
+  static void Build( Context *ctx )
+  {
+    char              *p;
+    char              *sign_end;
+    unsigned int       base;
+    unsigned long long value;
+
+    base = GetConversionBase( ctx );
+    p = ctx->buffer;
+    ctx->expected = 0;
+    ctx->expected_end = ctx->buffer;
+
+    if ( ctx->space ) {
+      memcpy( p, " \t\n\v\f\r", 6 );
+      p += 6;
+    }
+
+    if ( ctx->sign != '\0' ) {
+      *p = ctx->sign;
+      ++p;
+    }
+
+    sign_end = p;
+
+    switch ( ctx->prefix ) {
+      case PREFIX_ZERO:
+        *p = '0';
+        ++p;
+        break;
+      case PREFIX_HEX:
+        memcpy( p, "0x", 2 );
+        p += 2;
+        break;
+      case PREFIX_HEX_UPPER:
+        memcpy( p, "0X", 2 );
+        p += 2;
+        break;
+      case PREFIX_HEX_NO_DIGIT:
+        memcpy( p, "0xg", 4 );
+        ctx->expected_end = sign_end + 1;
+        ctx->nptr = ctx->buffer;
+        return;
+      default:
+        break;
+    }
+
+    switch ( ctx->value ) {
+      case VALUE_ZERO:
+        value = 0;
+        break;
+      case VALUE_ONE:
+        value = 1;
+        break;
+      case VALUE_BELOW:
+        value = VALUE_BELOW_MAX;
+        break;
+      default:
+        value = ULLONG_MAX;
+        break;
+    }
+
+    if ( ctx->value != VALUE_NONE ) {
+      p = AppendDigits( p, value, base, ctx->upper );
+
+      if ( ctx->value == VALUE_ABOVE_MORE ) {
+        memcpy( p, "00", 2 );
+        p += 2;
+      } else if ( ctx->value == VALUE_ABOVE ) {
+        unsigned int last;
+
+        last = DigitValue( p[ -1 ] );
+
+        if ( last + 1 < base ) {
+          p[ -1 ] = DigitChar( last + 1, ctx->upper );
+        } else {
+          *p = '0';
+          ++p;
+        }
+      }
+
+      ctx->expected = value;
+      ctx->expected_end = p;
+
+      if (
+        ( ctx->prefix == PREFIX_HEX || ctx->prefix == PREFIX_HEX_UPPER ) &&
+        base != 16
+      ) {
+        /* The conversion ends before the character x */
+        ctx->expected = 0;
+        ctx->expected_end = sign_end + 1;
+      }
+    }
+
+    switch ( ctx->tail ) {
+      case TAIL_SYMBOL:
+        *p = '!';
+        ++p;
+        break;
+      case TAIL_BEYOND_BASE:
+        *p = DigitChar( base, false );
+        ++p;
+        break;
+      case TAIL_HIGH_BIT:
+        *p = ctx->high_bit;
+        ++p;
+        break;
+      default:
+        break;
+    }
+
+    *p = '\0';
+    ctx->nptr = ctx->buffer;
+  }
+
+  static void CheckAllHighBitCharacters( Context *ctx )
+  {
+    unsigned int c;
+
+    for ( c = 0x80; c <= 0xff; ++c ) {
+      unsigned long long retval;
+
+      ctx->high_bit = (char) c;
+      Build( ctx );
+      ctx->end = (char *) ctx;
+      errno = -1;
+      retval = strtoull( ctx->nptr, ctx->endptr, ctx->base );
+      T_eq_ull( retval, ctx->expected );
+      T_eq_ptr( ctx->end, ctx->expected_end );
+      T_eq_int( errno, -1 );
+    }
+
+    ctx->high_bit = (char) 0xe9;
+  }
+test-target: testsuites/validation/tc-stdlib-strtoull.c
+test-teardown: null
+text: |
+  ${.:text-template}
+transition-map:
+- enabled-by: true
+  post-conditions: NoBaseCheck
+  pre-conditions:
+    Base:
+    - Invalid
+    EndPtr: N/A
+    Space: N/A
+    Sign: N/A
+    Prefix: N/A
+    Value: N/A
+    Tail: N/A
+    Letters: N/A
+- enabled-by: RTEMS_QUAL
+  post-conditions:
+    Result: Zero
+    End:
+    - if:
+        pre-conditions:
+          EndPtr:
+          - 'Null'
+      then: N/A
+    - else: Nptr
+    Errno: Inval
+  pre-conditions:
+    Base:
+    - Invalid
+    EndPtr: all
+    Space: N/A
+    Sign: N/A
+    Prefix: N/A
+    Value: N/A
+    Tail: N/A
+    Letters: N/A
+- enabled-by: true
+  post-conditions:
+    Result:
+    - if:
+        pre-conditions:
+          Value:
+          - AboveMax
+      then: Max
+    - if:
+        pre-conditions:
+          Value:
+          - None
+      then: Zero
+    - else: Value
+    End:
+    - if:
+        pre-conditions:
+          Value:
+          - None
+      then: Nptr
+    - else: Converted
+    Errno:
+    - if:
+        pre-conditions:
+          Value:
+          - AboveMax
+      then: Range
+    - else: Nop
+  pre-conditions:
+    Base:
+    - Zero
+    - Two
+    - Ten
+    - Sixteen
+    - XDigit
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - None
+    - InRange
+    - AboveMax
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Max
+    End: N/A
+    Errno: Range
+  pre-conditions:
+    Base:
+    - Two
+    EndPtr:
+    - 'Null'
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - AboveMax
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result:
+    - if:
+        pre-conditions:
+          Value:
+          - AboveMax
+      then: Max
+    - if:
+        pre-conditions:
+          Value:
+          - None
+      then: Zero
+    - else: Value
+    End: N/A
+    Errno:
+    - if:
+        pre-conditions:
+          Value:
+          - AboveMax
+      then: Range
+    - else: Nop
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - 'Null'
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - None
+    - InRange
+    - AboveMax
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Zero
+    End: Nptr
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - None
+    Tail:
+    - Symbol
+    - BeyondBase
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Zero
+    End: Nptr
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - Plus
+    - Minus
+    Prefix:
+    - None
+    Value:
+    - None
+    Tail:
+    - None
+    - HighBit
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Zero
+    End: Nptr
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - None
+    Tail:
+    - HighBit
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Value
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - InRange
+    Tail:
+    - HighBit
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Value
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Zero
+    - Two
+    - Ten
+    - Sixteen
+    - XDigit
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - InRange
+    Tail:
+    - Symbol
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Value
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Zero
+    - Two
+    - Ten
+    - Sixteen
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - InRange
+    Tail:
+    - BeyondBase
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Value
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - Plus
+    Prefix:
+    - None
+    Value:
+    - InRange
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Negated
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - Minus
+    Prefix:
+    - None
+    Value:
+    - InRange
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Max
+    End: Converted
+    Errno: Range
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - Plus
+    - Minus
+    Prefix:
+    - None
+    Value:
+    - AboveMax
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Value
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - Some
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - InRange
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Zero
+    End: Nptr
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - Some
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - None
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Negated
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - Some
+    Sign:
+    - Minus
+    Prefix:
+    - None
+    Value:
+    - InRange
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Value
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Zero
+    - Sixteen
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - Hex
+    - HexUpper
+    Value:
+    - InRange
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Zero
+    End: Nptr
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Zero
+    - Sixteen
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - HexNoDigit
+    Value: N/A
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: RTEMS_QUAL
+  post-conditions:
+    Result: Zero
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Zero
+    - Sixteen
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - HexNoDigit
+    Value: N/A
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Zero
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Two
+    - Ten
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - Hex
+    Value:
+    - InRange
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Value
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Zero
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - Zero
+    Value:
+    - InRange
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Max
+    End: Converted
+    Errno: Range
+  pre-conditions:
+    Base:
+    - Zero
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - Zero
+    Value:
+    - AboveMax
+    Tail:
+    - None
+    Letters:
+    - Lower
+- enabled-by: true
+  post-conditions:
+    Result: Value
+    End: Converted
+    Errno: Nop
+  pre-conditions:
+    Base:
+    - Sixteen
+    - XDigit
+    EndPtr:
+    - Ref
+    Space:
+    - None
+    Sign:
+    - None
+    Prefix:
+    - None
+    Value:
+    - InRange
+    Tail:
+    - None
+    Letters:
+    - Upper
+- enabled-by: true
+  post-conditions: Independent
+  pre-conditions: default
+type: requirement

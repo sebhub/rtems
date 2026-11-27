@@ -1,0 +1,60 @@
+SPDX-License-Identifier: CC-BY-SA-4.0 OR BSD-2-Clause
+brief: |
+  Convert the string specified by ${.:/params[0]/name} to an unsigned long long
+  integer with the base specified by ${.:/params[2]/name}, storing the end
+  pointer in the object referenced by ${.:/params[1]/name}.
+copyrights:
+- Copyright (C) 2026 OHB System AG
+- Copyright (C) 2026 embedded brains GmbH & Co. KG
+definition:
+  default:
+    attributes: null
+    body: null
+    params:
+    - const char *restrict ${.:/params[0]/name}
+    - char **restrict ${.:/params[1]/name}
+    - int ${.:/params[2]/name}
+    return: unsigned long long
+  variants: []
+description: null
+enabled-by: true
+index-entries: []
+interface-type: function
+links:
+- role: interface-placement
+  uid: /c/if/stdlib
+- role: interface-ingroup
+  uid: /c/if/group
+- role: reference
+  uid: /ref/std/posix-2024/strtoull
+- description: |
+    The ${.:/params[2]/name} parameter is not supported.
+  role: errno
+  uid: /c/errno/if/einval
+- description: |
+    The converted value is out of range.
+  role: errno
+  uid: /c/errno/if/erange
+name: strtoull
+notes: |
+  See ${/ref/std/posix-2024/strtoull:/name}.
+params:
+- description: |
+    is the pointer to the string to be converted.
+  dir: in
+  name: nptr
+- description: |
+    is the pointer to an object which receives the address of the first character
+    after the converted characters, or ${/c/if/null:/name}.
+  dir: out
+  name: endptr
+- description: |
+    is the base of the integer in the string, zero or a value from 2 up to 36.
+  dir: null
+  name: base
+return:
+  return: |
+    Returns the converted value, or zero if no conversion could be performed, or
+    ${/c/if/ullong_max:/name} if the converted value is out of range.
+  return-values: []
+type: interface
