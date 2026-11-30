@@ -1,0 +1,15 @@
+SPDX-License-Identifier: CC-BY-SA-4.0 OR BSD-2-Clause
+copyrights:
+- Copyright (C) 2026 OHB System AG
+enabled-by: true
+links:
+- role: requirement-refinement
+  uid: /req/usage-constraints
+- role: reference
+  uid: /ref/std/c23/strtol
+rationale: |
+  ${/ref/std/c23/strtol:/name} permits only these values of the base.
+text: |
+  The value of the base argument shall be zero or shall be in the range from two
+  to 36.
+type: constraint
