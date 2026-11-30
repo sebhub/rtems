@@ -1,0 +1,1277 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+
+/**
+ * @file
+ *
+ * @ingroup CStdlibReqStrtoul
+ */
+
+/*
+ * Copyright (C) 2026 OHB System AG
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
+#include <errno.h>
+#include <limits.h>
+#include <rtems.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <rtems/test.h>
+
+/**
+ * @defgroup CStdlibReqStrtoul spec:/c/stdlib/req/strtoul
+ *
+ * @ingroup TestsuitesValidationNoClock1
+ *
+ * @brief Tests the action requirement of strtoul().
+ *
+ * The pre-conditions append the parts of the string in the order of the
+ * dimensions. The state Value appends the digit one, the largest digit of the
+ * base, and the letter A for a base greater than ten. The states Max and
+ * AboveMax append the digits of the maximum value of the type `unsigned long`
+ * in the base, so the test works for each size of the type. Each state records
+ * the expected end of the subject sequence.
+ *
+ * @{
+ */
+
+typedef enum {
+  CStdlibReqStrtoul_Pre_Base_Zero,
+  CStdlibReqStrtoul_Pre_Base_XNoDigit,
+  CStdlibReqStrtoul_Pre_Base_Sixteen,
+  CStdlibReqStrtoul_Pre_Base_XDigit,
+  CStdlibReqStrtoul_Pre_Base_NA
+} CStdlibReqStrtoul_Pre_Base;
+
+typedef enum {
+  CStdlibReqStrtoul_Pre_Space_None,
+  CStdlibReqStrtoul_Pre_Space_Leading,
+  CStdlibReqStrtoul_Pre_Space_NA
+} CStdlibReqStrtoul_Pre_Space;
+
+typedef enum {
+  CStdlibReqStrtoul_Pre_Sign_None,
+  CStdlibReqStrtoul_Pre_Sign_Plus,
+  CStdlibReqStrtoul_Pre_Sign_Minus,
+  CStdlibReqStrtoul_Pre_Sign_NA
+} CStdlibReqStrtoul_Pre_Sign;
+
+typedef enum {
+  CStdlibReqStrtoul_Pre_Prefix_None,
+  CStdlibReqStrtoul_Pre_Prefix_Zero,
+  CStdlibReqStrtoul_Pre_Prefix_HexLower,
+  CStdlibReqStrtoul_Pre_Prefix_HexUpper,
+  CStdlibReqStrtoul_Pre_Prefix_NA
+} CStdlibReqStrtoul_Pre_Prefix;
+
+typedef enum {
+  CStdlibReqStrtoul_Pre_Digits_None,
+  CStdlibReqStrtoul_Pre_Digits_Value,
+  CStdlibReqStrtoul_Pre_Digits_Max,
+  CStdlibReqStrtoul_Pre_Digits_AboveMax,
+  CStdlibReqStrtoul_Pre_Digits_NA
+} CStdlibReqStrtoul_Pre_Digits;
+
+typedef enum {
+  CStdlibReqStrtoul_Pre_EndPtr_Null,
+  CStdlibReqStrtoul_Pre_EndPtr_Valid,
+  CStdlibReqStrtoul_Pre_EndPtr_NA
+} CStdlibReqStrtoul_Pre_EndPtr;
+
+typedef enum {
+  CStdlibReqStrtoul_Post_Value_Converted,
+  CStdlibReqStrtoul_Post_Value_Zero,
+  CStdlibReqStrtoul_Post_Value_Max,
+  CStdlibReqStrtoul_Post_Value_NA
+} CStdlibReqStrtoul_Post_Value;
+
+typedef enum {
+  CStdlibReqStrtoul_Post_Errno_Nop,
+  CStdlibReqStrtoul_Post_Errno_ERANGE,
+  CStdlibReqStrtoul_Post_Errno_NA
+} CStdlibReqStrtoul_Post_Errno;
+
+typedef enum {
+  CStdlibReqStrtoul_Post_EndPtr_Subject,
+  CStdlibReqStrtoul_Post_EndPtr_Nptr,
+  CStdlibReqStrtoul_Post_EndPtr_Nop,
+  CStdlibReqStrtoul_Post_EndPtr_NA
+} CStdlibReqStrtoul_Post_EndPtr;
+
+typedef struct {
+  uint16_t Skip : 1;
+  uint16_t Pre_Base_NA : 1;
+  uint16_t Pre_Space_NA : 1;
+  uint16_t Pre_Sign_NA : 1;
+  uint16_t Pre_Prefix_NA : 1;
+  uint16_t Pre_Digits_NA : 1;
+  uint16_t Pre_EndPtr_NA : 1;
+  uint16_t Post_Value : 2;
+  uint16_t Post_Errno : 2;
+  uint16_t Post_EndPtr : 2;
+} CStdlibReqStrtoul_Entry;
+
+/**
+ * @brief Test context for spec:/c/stdlib/req/strtoul test case.
+ */
+typedef struct {
+  /**
+   * @brief This member contains the string to convert.
+   */
+  char buf[ 3 * sizeof( long ) * CHAR_BIT ];
+
+  /**
+   * @brief This member contains the length of the string.
+   */
+  size_t len;
+
+  /**
+   * @brief This member specifies the `base` parameter value.
+   */
+  int base;
+
+  /**
+   * @brief This member contains the base of the digits of the subject
+   *   sequence.
+   */
+  int radix;
+
+  /**
+   * @brief If this member is true, then the string has a minus sign.
+   */
+  bool negative;
+
+  /**
+   * @brief This member contains the index of the `x` or `X` of the prefix, or
+   *   `SIZE_MAX` if the string has no such prefix.
+   */
+  size_t x_index;
+
+  /**
+   * @brief If this member is true, then the `x` or `X` of the prefix is a
+   *   digit.
+   */
+  bool x_digit;
+
+  /**
+   * @brief This member specifies the `endptr` parameter value.
+   */
+  char **endptr;
+
+  /**
+   * @brief This member provides the object referenced by the `endptr`
+   *   parameter.
+   */
+  char *end_obj;
+
+  /**
+   * @brief This member contains the return value of the call.
+   */
+  unsigned long result;
+
+  /**
+   * @brief This member contains the value of errno after the call.
+   */
+  int errno_value;
+
+  /**
+   * @brief This member contains the expected return value for the state
+   *   Converted.
+   */
+  unsigned long expected;
+
+  /**
+   * @brief This member contains the expected end of the subject sequence.
+   */
+  const char *expected_end;
+
+  struct {
+    /**
+     * @brief This member defines the pre-condition states for the next action.
+     */
+    size_t pcs[ 6 ];
+
+    /**
+     * @brief This member defines the representative index for the next action.
+     */
+    size_t rep;
+
+    /**
+     * @brief If this member is true, then the current run of the
+     *   representatives should be skipped.
+     */
+    bool skip_rep;
+
+    /**
+     * @brief This member records the representatives which ran.
+     */
+    bool rep_ran[ 31 ];
+
+    /**
+     * @brief If this member is true, then the test action loop is executed.
+     */
+    bool in_action_loop;
+
+    /**
+     * @brief This member contains the next transition map index.
+     */
+    size_t index;
+
+    /**
+     * @brief This member contains the current transition map entry.
+     */
+    CStdlibReqStrtoul_Entry entry;
+
+    /**
+     * @brief If this member is true, then the current transition variant
+     *   should be skipped.
+     */
+    bool skip;
+  } Map;
+} CStdlibReqStrtoul_Context;
+
+static CStdlibReqStrtoul_Context CStdlibReqStrtoul_Instance;
+
+static const char *const CStdlibReqStrtoul_PreDesc_Base[] = {
+  "Zero",
+  "XNoDigitTwo",
+  "XNoDigitTen",
+  "XNoDigitFifteen",
+  "XNoDigitSeventeen",
+  "XNoDigitThirtyThree",
+  "Sixteen",
+  "XDigitThirtyFour",
+  "XDigitThirtySix",
+  "NA"
+};
+
+static const char *const CStdlibReqStrtoul_PreDesc_Space[] =
+  { "None", "Leading", "NA" };
+
+static const char *const CStdlibReqStrtoul_PreDesc_Sign[] =
+  { "None", "Plus", "Minus", "NA" };
+
+static const char *const CStdlibReqStrtoul_PreDesc_Prefix[] =
+  { "None", "Zero", "HexLower", "HexUpper", "NA" };
+
+static const char *const CStdlibReqStrtoul_PreDesc_Digits[] =
+  { "None", "Value", "Max", "AboveMaxPlusOne", "AboveMaxTwoMoreDigits", "NA" };
+
+static const char *const CStdlibReqStrtoul_PreDesc_EndPtr[] =
+  { "Null", "Valid", "NA" };
+
+static const char *const *const CStdlibReqStrtoul_PreDesc[] = {
+  CStdlibReqStrtoul_PreDesc_Base,
+  CStdlibReqStrtoul_PreDesc_Space,
+  CStdlibReqStrtoul_PreDesc_Sign,
+  CStdlibReqStrtoul_PreDesc_Prefix,
+  CStdlibReqStrtoul_PreDesc_Digits,
+  CStdlibReqStrtoul_PreDesc_EndPtr,
+  NULL
+};
+
+typedef enum {
+  CStdlibReqStrtoul_Pre_Base_XNoDigit_Two,
+  CStdlibReqStrtoul_Pre_Base_XNoDigit_Ten,
+  CStdlibReqStrtoul_Pre_Base_XNoDigit_Fifteen,
+  CStdlibReqStrtoul_Pre_Base_XNoDigit_Seventeen,
+  CStdlibReqStrtoul_Pre_Base_XNoDigit_ThirtyThree
+} CStdlibReqStrtoul_Pre_Base_XNoDigit_Rep;
+
+typedef enum {
+  CStdlibReqStrtoul_Pre_Base_XDigit_ThirtyFour,
+  CStdlibReqStrtoul_Pre_Base_XDigit_ThirtySix
+} CStdlibReqStrtoul_Pre_Base_XDigit_Rep;
+
+typedef enum {
+  CStdlibReqStrtoul_Pre_Digits_AboveMax_PlusOne,
+  CStdlibReqStrtoul_Pre_Digits_AboveMax_TwoMoreDigits
+} CStdlibReqStrtoul_Pre_Digits_AboveMax_Rep;
+
+static const uint8_t CStdlibReqStrtoul_PreRepOffset_Base[] =
+  { 0, 1, 6, 7, 9, 10 };
+
+static const uint8_t CStdlibReqStrtoul_PreRepOffset_Space[] = { 0, 1, 2, 3 };
+
+static const uint8_t CStdlibReqStrtoul_PreRepOffset_Sign[] = { 0, 1, 2, 3, 4 };
+
+static const uint8_t CStdlibReqStrtoul_PreRepOffset_Prefix[] =
+  { 0, 1, 2, 3, 4, 5 };
+
+static const uint8_t CStdlibReqStrtoul_PreRepOffset_Digits[] =
+  { 0, 1, 2, 3, 5, 6 };
+
+static const uint8_t CStdlibReqStrtoul_PreRepOffset_EndPtr[] = { 0, 1, 2, 3 };
+
+static const uint8_t *const CStdlibReqStrtoul_PreRepOffset[] = {
+  CStdlibReqStrtoul_PreRepOffset_Base,
+  CStdlibReqStrtoul_PreRepOffset_Space,
+  CStdlibReqStrtoul_PreRepOffset_Sign,
+  CStdlibReqStrtoul_PreRepOffset_Prefix,
+  CStdlibReqStrtoul_PreRepOffset_Digits,
+  CStdlibReqStrtoul_PreRepOffset_EndPtr
+};
+
+static size_t CStdlibReqStrtoul_GetRepresentativeCountOf(
+  const CStdlibReqStrtoul_Context *ctx,
+  size_t                           index
+)
+{
+  const uint8_t *offsets;
+  size_t         state;
+
+  offsets = CStdlibReqStrtoul_PreRepOffset[ index ];
+  state = ctx->Map.pcs[ index ];
+
+  return offsets[ state + 1 ] - offsets[ state ];
+}
+
+static size_t CStdlibReqStrtoul_GetRepresentative(
+  const CStdlibReqStrtoul_Context *ctx,
+  size_t                           index
+)
+{
+  size_t count;
+
+  count = CStdlibReqStrtoul_GetRepresentativeCountOf( ctx, index );
+
+  if ( ctx->Map.rep < count ) {
+    return ctx->Map.rep;
+  }
+
+  return count - 1;
+}
+
+static size_t CStdlibReqStrtoul_GetRepresentativeCount(
+  const CStdlibReqStrtoul_Context *ctx
+)
+{
+  size_t count;
+  size_t i;
+
+  count = 1;
+
+  for ( i = 0; i < 6; ++i ) {
+    size_t count_of_condition;
+
+    count_of_condition = CStdlibReqStrtoul_GetRepresentativeCountOf( ctx, i );
+
+    if ( count_of_condition > count ) {
+      count = count_of_condition;
+    }
+  }
+
+  return count;
+}
+
+static CStdlibReqStrtoul_Pre_Base_XNoDigit_Rep
+CStdlibReqStrtoul_Pre_Base_XNoDigit_GetRepresentative(
+  const CStdlibReqStrtoul_Context *ctx
+)
+{
+  return (
+    CStdlibReqStrtoul_Pre_Base_XNoDigit_Rep
+  ) CStdlibReqStrtoul_GetRepresentative( ctx, 0 );
+}
+
+static CStdlibReqStrtoul_Pre_Base_XDigit_Rep
+CStdlibReqStrtoul_Pre_Base_XDigit_GetRepresentative(
+  const CStdlibReqStrtoul_Context *ctx
+)
+{
+  return (
+    CStdlibReqStrtoul_Pre_Base_XDigit_Rep
+  ) CStdlibReqStrtoul_GetRepresentative( ctx, 0 );
+}
+
+static CStdlibReqStrtoul_Pre_Digits_AboveMax_Rep
+CStdlibReqStrtoul_Pre_Digits_AboveMax_GetRepresentative(
+  const CStdlibReqStrtoul_Context *ctx
+)
+{
+  return (
+    CStdlibReqStrtoul_Pre_Digits_AboveMax_Rep
+  ) CStdlibReqStrtoul_GetRepresentative( ctx, 4 );
+}
+
+static const uint8_t CStdlibReqStrtoul_PreRepBase[] =
+  { 0, 10, 13, 17, 22, 28 };
+
+static const uint8_t CStdlibReqStrtoul_PreRepStates[] = { 4, 2, 3, 4, 4, 2 };
+
+static void CStdlibReqStrtoul_ResetRepresentatives(
+  CStdlibReqStrtoul_Context *ctx
+)
+{
+  size_t i;
+
+  for ( i = 0; i < 31; ++i ) {
+    ctx->Map.rep_ran[ i ] = false;
+  }
+}
+
+static void CStdlibReqStrtoul_MarkRepresentatives(
+  CStdlibReqStrtoul_Context *ctx
+)
+{
+  size_t i;
+
+  if ( ctx->Map.skip_rep ) {
+    return;
+  }
+
+  for ( i = 0; i < 6; ++i ) {
+    size_t rep;
+
+    rep = CStdlibReqStrtoul_PreRepBase[ i ] +
+          CStdlibReqStrtoul_PreRepOffset[ i ][ ctx->Map.pcs[ i ] ] +
+          CStdlibReqStrtoul_GetRepresentative( ctx, i );
+    ctx->Map.rep_ran[ rep ] = true;
+  }
+}
+
+static void CStdlibReqStrtoul_CheckRepresentatives(
+  const CStdlibReqStrtoul_Context *ctx
+)
+{
+  size_t i;
+
+  for ( i = 0; i < 6; ++i ) {
+    const uint8_t *offsets;
+    const bool    *ran;
+    size_t         state;
+
+    offsets = CStdlibReqStrtoul_PreRepOffset[ i ];
+    ran = &ctx->Map.rep_ran[ CStdlibReqStrtoul_PreRepBase[ i ] ];
+
+    for ( state = 0; state < CStdlibReqStrtoul_PreRepStates[ i ]; ++state ) {
+      size_t k;
+      bool   any;
+
+      any = false;
+
+      for ( k = offsets[ state ]; k < offsets[ state + 1 ]; ++k ) {
+        any = any || ran[ k ];
+      }
+
+      if ( any ) {
+        for ( k = offsets[ state ]; k < offsets[ state + 1 ]; ++k ) {
+          T_quiet_true(
+            ran[ k ],
+            "representative %s did not run",
+            CStdlibReqStrtoul_PreDesc[ i ][ k ]
+          );
+        }
+      }
+    }
+  }
+}
+
+typedef CStdlibReqStrtoul_Context Context;
+
+static const char digit_chars[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+static void Append( Context *ctx, const char *s )
+{
+  size_t n;
+
+  n = strlen( s );
+  T_quiet_lt_sz( ctx->len + n, sizeof( ctx->buf ) );
+  memcpy( &ctx->buf[ ctx->len ], s, n + 1 );
+  ctx->len += n;
+}
+
+static void SetHex( Context *ctx )
+{
+  ctx->x_index = ctx->len - 1;
+
+  if ( ctx->base == 0 || ctx->base == 16 ) {
+    ctx->radix = 16;
+  } else {
+    ctx->radix = ctx->base;
+    ctx->x_digit = ctx->radix > 33;
+  }
+}
+
+static bool StopsAtX( const Context *ctx )
+{
+  return ctx->x_index != SIZE_MAX && ctx->radix != 16 && !ctx->x_digit;
+}
+
+static unsigned long Negate( const Context *ctx, unsigned long value )
+{
+  return ctx->negative ? -value : value;
+}
+
+static void AppendNone( Context *ctx )
+{
+  if ( ctx->x_index != SIZE_MAX && !ctx->x_digit ) {
+    /* The subject sequence is the digit zero before the x or X */
+    ctx->expected_end = &ctx->buf[ ctx->x_index ];
+  } else {
+    ctx->expected_end = &ctx->buf[ ctx->len ];
+  }
+
+  ctx->expected = ctx->x_digit ? Negate( ctx, 33 ) : 0;
+  Append( ctx, "!" );
+}
+
+static int DigitValue( char c )
+{
+  const char *d;
+
+  if ( c >= 'A' && c <= 'Z' ) {
+    c = (char) ( c - 'A' + 'a' );
+  }
+
+  d = strchr( digit_chars, c );
+  T_quiet_not_null( d );
+
+  return (int) ( d - digit_chars );
+}
+
+/*
+ * The digits use each kind of digit which the base permits: the digit one,
+ * the largest digit of the base, and the uppercase letter A if the base is
+ * greater than ten.  The stop character is the digit character with the value
+ * of the base, or a character above the lowercase letters for the base 36.
+ * It is no digit of the base.
+ */
+static void AppendValue( Context *ctx )
+{
+  char          digits[ 4 ];
+  char          stop[ 2 ];
+  unsigned long value;
+  size_t        i;
+
+  digits[ 0 ] = '1';
+  digits[ 1 ] = digit_chars[ ctx->radix - 1 ];
+
+  if ( ctx->radix > 10 ) {
+    digits[ 2 ] = 'A';
+    digits[ 3 ] = '\0';
+  } else {
+    digits[ 2 ] = '\0';
+  }
+
+  if ( ctx->radix < 36 ) {
+    stop[ 0 ] = digit_chars[ ctx->radix ];
+  } else {
+    stop[ 0 ] = '~';
+  }
+
+  stop[ 1 ] = '\0';
+
+  /* If the x or X is a digit, then the digits follow the value 33 */
+  value = ctx->x_digit ? 33 : 0;
+
+  for ( i = 0; digits[ i ] != '\0'; ++i ) {
+    value = value * (unsigned long) ctx->radix +
+            (unsigned long) DigitValue( digits[ i ] );
+  }
+
+  Append( ctx, digits );
+
+  if ( StopsAtX( ctx ) ) {
+    ctx->expected_end = &ctx->buf[ ctx->x_index ];
+  } else {
+    ctx->expected_end = &ctx->buf[ ctx->len ];
+    ctx->expected = Negate( ctx, value );
+  }
+
+  Append( ctx, stop );
+}
+
+static void IncrementDigits( Context *ctx, size_t begin )
+{
+  size_t i;
+
+  i = ctx->len;
+
+  while ( i > begin ) {
+    const char *d;
+
+    --i;
+    d = strchr( digit_chars, ctx->buf[ i ] );
+    T_quiet_not_null( d );
+
+    if ( d[ 1 ] != '\0' && d - digit_chars + 1 < ctx->radix ) {
+      ctx->buf[ i ] = d[ 1 ];
+      return;
+    }
+
+    ctx->buf[ i ] = '0';
+  }
+
+  T_quiet_lt_sz( ctx->len + 1, sizeof( ctx->buf ) );
+  memmove( &ctx->buf[ begin + 1 ], &ctx->buf[ begin ], ctx->len - begin + 1 );
+  ctx->buf[ begin ] = '1';
+  ++ctx->len;
+}
+
+static void AppendLimit( Context *ctx, int increment, const char *more )
+{
+  char          digits[ sizeof( unsigned long ) * CHAR_BIT + 1 ];
+  unsigned long limit;
+  size_t        begin;
+  size_t        i;
+
+  limit = ULONG_MAX;
+
+  i = sizeof( digits ) - 1;
+  digits[ i ] = '\0';
+
+  do {
+    --i;
+    digits[ i ] = digit_chars[ limit % (unsigned long) ctx->radix ];
+    limit /= (unsigned long) ctx->radix;
+  } while ( limit != 0 );
+
+  begin = ctx->len;
+  Append( ctx, &digits[ i ] );
+
+  if ( increment != 0 ) {
+    IncrementDigits( ctx, begin );
+  }
+
+  Append( ctx, more );
+
+  if ( StopsAtX( ctx ) ) {
+    ctx->expected_end = &ctx->buf[ ctx->x_index ];
+  } else {
+    ctx->expected_end = &ctx->buf[ ctx->len ];
+    ctx->expected = Negate( ctx, ULONG_MAX );
+  }
+
+  Append( ctx, "!" );
+}
+
+static void CStdlibReqStrtoul_Pre_Base_Prepare(
+  CStdlibReqStrtoul_Context *ctx,
+  CStdlibReqStrtoul_Pre_Base state
+)
+{
+  switch ( state ) {
+    case CStdlibReqStrtoul_Pre_Base_Zero: {
+      /*
+       * While the `base` parameter is equal to zero.
+       */
+      ctx->base = 0;
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Base_XNoDigit: {
+      /*
+       * While the `base` parameter is greater than or equal to two and less
+       * than or equal to 33, while the `base` parameter is not equal to
+       * sixteen.
+       */
+      switch ( CStdlibReqStrtoul_Pre_Base_XNoDigit_GetRepresentative( ctx ) ) {
+        case CStdlibReqStrtoul_Pre_Base_XNoDigit_Two: {
+          ctx->base = 2;
+          break;
+        }
+
+        case CStdlibReqStrtoul_Pre_Base_XNoDigit_Ten: {
+          ctx->base = 10;
+          break;
+        }
+
+        case CStdlibReqStrtoul_Pre_Base_XNoDigit_Fifteen: {
+          ctx->base = 15;
+          break;
+        }
+
+        case CStdlibReqStrtoul_Pre_Base_XNoDigit_Seventeen: {
+          ctx->base = 17;
+          break;
+        }
+
+        case CStdlibReqStrtoul_Pre_Base_XNoDigit_ThirtyThree: {
+          ctx->base = 33;
+          break;
+        }
+      }
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Base_Sixteen: {
+      /*
+       * While the `base` parameter is equal to sixteen.
+       */
+      ctx->base = 16;
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Base_XDigit: {
+      /*
+       * While the `base` parameter is greater than or equal to 34 and less
+       * than or equal to 36.
+       */
+      switch ( CStdlibReqStrtoul_Pre_Base_XDigit_GetRepresentative( ctx ) ) {
+        case CStdlibReqStrtoul_Pre_Base_XDigit_ThirtyFour: {
+          ctx->base = 34;
+          break;
+        }
+
+        case CStdlibReqStrtoul_Pre_Base_XDigit_ThirtySix: {
+          ctx->base = 36;
+          break;
+        }
+      }
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Base_NA:
+      break;
+  }
+}
+
+static void CStdlibReqStrtoul_Pre_Space_Prepare(
+  CStdlibReqStrtoul_Context  *ctx,
+  CStdlibReqStrtoul_Pre_Space state
+)
+{
+  switch ( state ) {
+    case CStdlibReqStrtoul_Pre_Space_None: {
+      /*
+       * While the string referenced by the `nptr` parameter does not begin
+       * with a white-space character.
+       */
+      /* The string begins with the next part */
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Space_Leading: {
+      /*
+       * While the string referenced by the `nptr` parameter begins with a
+       * sequence which contains each white-space character.
+       */
+      Append( ctx, " \f\n\r\t\v" );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Space_NA:
+      break;
+  }
+}
+
+static void CStdlibReqStrtoul_Pre_Sign_Prepare(
+  CStdlibReqStrtoul_Context *ctx,
+  CStdlibReqStrtoul_Pre_Sign state
+)
+{
+  switch ( state ) {
+    case CStdlibReqStrtoul_Pre_Sign_None: {
+      /*
+       * While the first character after the leading white-space characters of
+       * the string referenced by the `nptr` parameter is neither a plus sign
+       * nor a minus sign.
+       */
+      ctx->negative = false;
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Sign_Plus: {
+      /*
+       * While the first character after the leading white-space characters of
+       * the string referenced by the `nptr` parameter is a plus sign.
+       */
+      Append( ctx, "+" );
+      ctx->negative = false;
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Sign_Minus: {
+      /*
+       * While the first character after the leading white-space characters of
+       * the string referenced by the `nptr` parameter is a minus sign.
+       */
+      Append( ctx, "-" );
+      ctx->negative = true;
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Sign_NA:
+      break;
+  }
+}
+
+static void CStdlibReqStrtoul_Pre_Prefix_Prepare(
+  CStdlibReqStrtoul_Context   *ctx,
+  CStdlibReqStrtoul_Pre_Prefix state
+)
+{
+  switch ( state ) {
+    case CStdlibReqStrtoul_Pre_Prefix_None: {
+      /*
+       * While the characters after the optional sign do not begin with the
+       * digit zero.
+       */
+      ctx->radix = ctx->base == 0 ? 10 : ctx->base;
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Prefix_Zero: {
+      /*
+       * While the characters after the optional sign begin with the digit zero
+       * which is followed by a character other than `x` and `X`.
+       */
+      Append( ctx, "0" );
+      ctx->radix = ctx->base == 0 ? 8 : ctx->base;
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Prefix_HexLower: {
+      /*
+       * While the characters after the optional sign begin with `0x`.
+       */
+      Append( ctx, "0x" );
+      SetHex( ctx );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Prefix_HexUpper: {
+      /*
+       * While the characters after the optional sign begin with `0X`.
+       */
+      Append( ctx, "0X" );
+      SetHex( ctx );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Prefix_NA:
+      break;
+  }
+}
+
+static void CStdlibReqStrtoul_Pre_Digits_Prepare(
+  CStdlibReqStrtoul_Context   *ctx,
+  CStdlibReqStrtoul_Pre_Digits state
+)
+{
+  switch ( state ) {
+    case CStdlibReqStrtoul_Pre_Digits_None: {
+      /*
+       * While the characters after the optional prefix do not begin with a
+       * digit of the base.
+       */
+      AppendNone( ctx );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Digits_Value: {
+      /*
+       * While the characters after the optional prefix begin with a sequence
+       * of digits of the base, while the value of the sequence is less than
+       * the maximum value of the type `unsigned long`.
+       */
+      AppendValue( ctx );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Digits_Max: {
+      /*
+       * While the characters after the optional prefix begin with a sequence
+       * of digits of the base, while the value of the sequence is equal to the
+       * maximum value of the type `unsigned long`.
+       */
+      AppendLimit( ctx, 0, "" );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Digits_AboveMax: {
+      /*
+       * While the characters after the optional prefix begin with a sequence
+       * of digits of the base, while the value of the sequence is greater than
+       * the maximum value of the type `unsigned long`.
+       */
+      switch (
+        CStdlibReqStrtoul_Pre_Digits_AboveMax_GetRepresentative( ctx )
+      ) {
+        case CStdlibReqStrtoul_Pre_Digits_AboveMax_PlusOne: {
+          AppendLimit( ctx, 1, "" );
+          break;
+        }
+
+        case CStdlibReqStrtoul_Pre_Digits_AboveMax_TwoMoreDigits: {
+          AppendLimit( ctx, 0, "00" );
+          break;
+        }
+      }
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_Digits_NA:
+      break;
+  }
+}
+
+static void CStdlibReqStrtoul_Pre_EndPtr_Prepare(
+  CStdlibReqStrtoul_Context   *ctx,
+  CStdlibReqStrtoul_Pre_EndPtr state
+)
+{
+  switch ( state ) {
+    case CStdlibReqStrtoul_Pre_EndPtr_Null: {
+      /*
+       * While the `endptr` parameter is equal to NULL.
+       */
+      ctx->endptr = NULL;
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_EndPtr_Valid: {
+      /*
+       * While the `endptr` parameter references an object of type `char *`.
+       */
+      ctx->endptr = &ctx->end_obj;
+      break;
+    }
+
+    case CStdlibReqStrtoul_Pre_EndPtr_NA:
+      break;
+  }
+}
+
+static void CStdlibReqStrtoul_Post_Value_Check(
+  CStdlibReqStrtoul_Context   *ctx,
+  CStdlibReqStrtoul_Post_Value state
+)
+{
+  switch ( state ) {
+    case CStdlibReqStrtoul_Post_Value_Converted: {
+      /*
+       * The return value of strtoul() shall be the value of the subject
+       * sequence of the string referenced by the `nptr` parameter, negated in
+       * the arithmetic of the type `unsigned long` if the subject sequence
+       * begins with a minus sign.
+       */
+      T_eq_ulong( ctx->result, ctx->expected );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Post_Value_Zero: {
+      /*
+       * The return value of strtoul() shall be equal to zero.
+       */
+      T_eq_ulong( ctx->result, 0 );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Post_Value_Max: {
+      /*
+       * The return value of strtoul() shall be equal to ULONG_MAX.
+       */
+      T_eq_ulong( ctx->result, ULONG_MAX );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Post_Value_NA:
+      break;
+  }
+}
+
+static void CStdlibReqStrtoul_Post_Errno_Check(
+  CStdlibReqStrtoul_Context   *ctx,
+  CStdlibReqStrtoul_Post_Errno state
+)
+{
+  switch ( state ) {
+    case CStdlibReqStrtoul_Post_Errno_Nop: {
+      /*
+       * The value of errno shall not be modified.
+       */
+      T_eq_int( ctx->errno_value, -1 );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Post_Errno_ERANGE: {
+      /*
+       * The value of errno shall be equal to ERANGE.
+       */
+      T_eq_int( ctx->errno_value, ERANGE );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Post_Errno_NA:
+      break;
+  }
+}
+
+static void CStdlibReqStrtoul_Post_EndPtr_Check(
+  CStdlibReqStrtoul_Context    *ctx,
+  CStdlibReqStrtoul_Post_EndPtr state
+)
+{
+  switch ( state ) {
+    case CStdlibReqStrtoul_Post_EndPtr_Subject: {
+      /*
+       * The value of the object referenced by the `endptr` parameter shall be
+       * set to the address of the first character after the subject sequence.
+       */
+      T_eq_ptr( ctx->end_obj, ctx->expected_end );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Post_EndPtr_Nptr: {
+      /*
+       * The value of the object referenced by the `endptr` parameter shall be
+       * set to the value of the `nptr` parameter.
+       */
+      T_eq_ptr( ctx->end_obj, ctx->buf );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Post_EndPtr_Nop: {
+      /*
+       * The value of the object referenced by the `endptr` parameter shall not
+       * be modified.
+       */
+      T_null( ctx->end_obj );
+      break;
+    }
+
+    case CStdlibReqStrtoul_Post_EndPtr_NA:
+      break;
+  }
+}
+
+static void CStdlibReqStrtoul_Prepare( CStdlibReqStrtoul_Context *ctx )
+{
+  ctx->len = 0;
+  ctx->buf[ 0 ] = '\0';
+  ctx->radix = 0;
+  ctx->negative = false;
+  ctx->x_index = SIZE_MAX;
+  ctx->x_digit = false;
+  ctx->end_obj = NULL;
+  ctx->expected = 0;
+  ctx->expected_end = NULL;
+}
+
+static void CStdlibReqStrtoul_Action( CStdlibReqStrtoul_Context *ctx )
+{
+  errno = -1;
+  ctx->result = strtoul( ctx->buf, ctx->endptr, ctx->base );
+  ctx->errno_value = errno;
+}
+
+/* clang-format off */
+
+static const CStdlibReqStrtoul_Entry
+CStdlibReqStrtoul_Entries[] = {
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Zero,
+    CStdlibReqStrtoul_Post_Errno_Nop, CStdlibReqStrtoul_Post_EndPtr_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Converted,
+    CStdlibReqStrtoul_Post_Errno_Nop, CStdlibReqStrtoul_Post_EndPtr_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Converted,
+    CStdlibReqStrtoul_Post_Errno_Nop, CStdlibReqStrtoul_Post_EndPtr_Subject },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Max,
+    CStdlibReqStrtoul_Post_Errno_ERANGE, CStdlibReqStrtoul_Post_EndPtr_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Max,
+    CStdlibReqStrtoul_Post_Errno_ERANGE, CStdlibReqStrtoul_Post_EndPtr_Subject },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Zero,
+    CStdlibReqStrtoul_Post_Errno_Nop, CStdlibReqStrtoul_Post_EndPtr_Subject },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Max,
+    CStdlibReqStrtoul_Post_Errno_Nop, CStdlibReqStrtoul_Post_EndPtr_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Max,
+    CStdlibReqStrtoul_Post_Errno_Nop, CStdlibReqStrtoul_Post_EndPtr_Subject },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Zero,
+    CStdlibReqStrtoul_Post_Errno_Nop, CStdlibReqStrtoul_Post_EndPtr_Nptr },
+#if !defined(RTEMS_QUAL)
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Zero,
+    CStdlibReqStrtoul_Post_Errno_Nop, CStdlibReqStrtoul_Post_EndPtr_Nptr }
+#else
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoul_Post_Value_Zero,
+    CStdlibReqStrtoul_Post_Errno_Nop, CStdlibReqStrtoul_Post_EndPtr_Subject }
+#endif
+};
+
+static const uint8_t
+CStdlibReqStrtoul_Map[] = {
+  0, 8, 1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 9,
+  1, 2, 6, 7, 3, 4, 0, 8, 1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2,
+  6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 8, 1, 2, 1, 2, 3, 4, 0, 5, 1, 2, 1, 2,
+  3, 4, 0, 9, 1, 2, 1, 2, 3, 4, 0, 9, 1, 2, 1, 2, 3, 4, 0, 8, 1, 2, 6, 7, 3, 4,
+  0, 5, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 8,
+  1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2,
+  6, 7, 3, 4, 0, 8, 1, 2, 1, 2, 3, 4, 0, 5, 1, 2, 1, 2, 3, 4, 0, 9, 1, 2, 1, 2,
+  3, 4, 0, 9, 1, 2, 1, 2, 3, 4, 0, 8, 1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4,
+  0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 8, 1, 2, 6, 7, 3, 4, 0, 5,
+  1, 2, 6, 7, 3, 4, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 8, 1, 2,
+  1, 2, 3, 4, 0, 5, 1, 2, 1, 2, 3, 4, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5,
+  0, 5, 0, 8, 1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4, 0, 5, 0, 5, 0, 5, 0, 5,
+  0, 5, 0, 5, 0, 5, 0, 5, 0, 8, 1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4, 0, 5,
+  0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 8, 1, 2, 1, 2, 3, 4, 0, 5, 1, 2,
+  1, 2, 3, 4, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 8, 1, 2, 6, 7,
+  3, 4, 0, 5, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4,
+  0, 8, 1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 9,
+  1, 2, 6, 7, 3, 4, 0, 8, 1, 2, 1, 2, 3, 4, 0, 5, 1, 2, 1, 2, 3, 4, 0, 9, 1, 2,
+  1, 2, 3, 4, 0, 9, 1, 2, 1, 2, 3, 4, 0, 8, 1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7,
+  3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 8, 1, 2, 6, 7, 3, 4,
+  0, 5, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 9, 1, 2, 6, 7, 3, 4, 0, 8,
+  1, 2, 1, 2, 3, 4, 0, 5, 1, 2, 1, 2, 3, 4, 0, 9, 1, 2, 1, 2, 3, 4, 0, 9, 1, 2,
+  1, 2, 3, 4, 0, 8, 1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4, 1, 2, 1, 2, 3, 4,
+  3, 4, 1, 2, 1, 2, 3, 4, 3, 4, 0, 8, 1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4,
+  1, 2, 1, 2, 3, 4, 3, 4, 1, 2, 1, 2, 3, 4, 3, 4, 0, 8, 1, 2, 1, 2, 3, 4, 0, 5,
+  1, 2, 1, 2, 3, 4, 1, 2, 1, 2, 3, 4, 3, 4, 1, 2, 1, 2, 3, 4, 3, 4, 0, 8, 1, 2,
+  6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4, 1, 2, 1, 2, 3, 4, 3, 4, 1, 2, 1, 2, 3, 4,
+  3, 4, 0, 8, 1, 2, 6, 7, 3, 4, 0, 5, 1, 2, 6, 7, 3, 4, 1, 2, 1, 2, 3, 4, 3, 4,
+  1, 2, 1, 2, 3, 4, 3, 4, 0, 8, 1, 2, 1, 2, 3, 4, 0, 5, 1, 2, 1, 2, 3, 4, 1, 2,
+  1, 2, 3, 4, 3, 4, 1, 2, 1, 2, 3, 4, 3, 4
+};
+
+/* clang-format on */
+
+static size_t CStdlibReqStrtoul_Scope( void *arg, char *buf, size_t n )
+{
+  CStdlibReqStrtoul_Context *ctx;
+
+  ctx = arg;
+
+  if ( ctx->Map.in_action_loop ) {
+    size_t pcd[ 6 ];
+    size_t i;
+
+    for ( i = 0; i < 6; ++i ) {
+      pcd[ i ] = CStdlibReqStrtoul_PreRepOffset[ i ][ ctx->Map.pcs[ i ] ] +
+                 CStdlibReqStrtoul_GetRepresentative( ctx, i );
+    }
+
+    return T_get_scope( CStdlibReqStrtoul_PreDesc, buf, n, pcd );
+  }
+
+  return 0;
+}
+
+static T_fixture CStdlibReqStrtoul_Fixture = {
+  .setup = NULL,
+  .stop = NULL,
+  .teardown = NULL,
+  .scope = CStdlibReqStrtoul_Scope,
+  .initial_context = &CStdlibReqStrtoul_Instance
+};
+
+static inline CStdlibReqStrtoul_Entry CStdlibReqStrtoul_PopEntry(
+  CStdlibReqStrtoul_Context *ctx
+)
+{
+  size_t index;
+
+  index = ctx->Map.index;
+  ctx->Map.index = index + 1;
+  return CStdlibReqStrtoul_Entries[ CStdlibReqStrtoul_Map[ index ] ];
+}
+
+static void CStdlibReqStrtoul_TestVariant( CStdlibReqStrtoul_Context *ctx )
+{
+  CStdlibReqStrtoul_Pre_Base_Prepare( ctx, ctx->Map.pcs[ 0 ] );
+  CStdlibReqStrtoul_Pre_Space_Prepare( ctx, ctx->Map.pcs[ 1 ] );
+  CStdlibReqStrtoul_Pre_Sign_Prepare( ctx, ctx->Map.pcs[ 2 ] );
+  CStdlibReqStrtoul_Pre_Prefix_Prepare( ctx, ctx->Map.pcs[ 3 ] );
+  CStdlibReqStrtoul_Pre_Digits_Prepare( ctx, ctx->Map.pcs[ 4 ] );
+  CStdlibReqStrtoul_Pre_EndPtr_Prepare( ctx, ctx->Map.pcs[ 5 ] );
+
+  if ( ctx->Map.skip_rep ) {
+    return;
+  }
+
+  CStdlibReqStrtoul_Action( ctx );
+  CStdlibReqStrtoul_Post_Value_Check( ctx, ctx->Map.entry.Post_Value );
+  CStdlibReqStrtoul_Post_Errno_Check( ctx, ctx->Map.entry.Post_Errno );
+  CStdlibReqStrtoul_Post_EndPtr_Check( ctx, ctx->Map.entry.Post_EndPtr );
+}
+
+/**
+ * @fn void T_case_body_CStdlibReqStrtoul( void )
+ */
+T_TEST_CASE_FIXTURE( CStdlibReqStrtoul, &CStdlibReqStrtoul_Fixture )
+{
+  CStdlibReqStrtoul_Context *ctx;
+
+  ctx = T_fixture_context();
+  ctx->Map.in_action_loop = true;
+  ctx->Map.index = 0;
+  CStdlibReqStrtoul_ResetRepresentatives( ctx );
+
+  for (
+    ctx->Map.pcs[ 0 ] = CStdlibReqStrtoul_Pre_Base_Zero;
+    ctx->Map.pcs[ 0 ] < CStdlibReqStrtoul_Pre_Base_NA;
+    ++ctx->Map.pcs[ 0 ]
+  ) {
+    for (
+      ctx->Map.pcs[ 1 ] = CStdlibReqStrtoul_Pre_Space_None;
+      ctx->Map.pcs[ 1 ] < CStdlibReqStrtoul_Pre_Space_NA;
+      ++ctx->Map.pcs[ 1 ]
+    ) {
+      for (
+        ctx->Map.pcs[ 2 ] = CStdlibReqStrtoul_Pre_Sign_None;
+        ctx->Map.pcs[ 2 ] < CStdlibReqStrtoul_Pre_Sign_NA;
+        ++ctx->Map.pcs[ 2 ]
+      ) {
+        for (
+          ctx->Map.pcs[ 3 ] = CStdlibReqStrtoul_Pre_Prefix_None;
+          ctx->Map.pcs[ 3 ] < CStdlibReqStrtoul_Pre_Prefix_NA;
+          ++ctx->Map.pcs[ 3 ]
+        ) {
+          for (
+            ctx->Map.pcs[ 4 ] = CStdlibReqStrtoul_Pre_Digits_None;
+            ctx->Map.pcs[ 4 ] < CStdlibReqStrtoul_Pre_Digits_NA;
+            ++ctx->Map.pcs[ 4 ]
+          ) {
+            for (
+              ctx->Map.pcs[ 5 ] = CStdlibReqStrtoul_Pre_EndPtr_Null;
+              ctx->Map.pcs[ 5 ] < CStdlibReqStrtoul_Pre_EndPtr_NA;
+              ++ctx->Map.pcs[ 5 ]
+            ) {
+              ctx->Map.entry = CStdlibReqStrtoul_PopEntry( ctx );
+
+              for (
+                ctx->Map.rep = 0;
+                ctx->Map.rep < CStdlibReqStrtoul_GetRepresentativeCount( ctx );
+                ++ctx->Map.rep
+              ) {
+                ctx->Map.skip_rep = false;
+                CStdlibReqStrtoul_Prepare( ctx );
+                CStdlibReqStrtoul_TestVariant( ctx );
+
+                CStdlibReqStrtoul_MarkRepresentatives( ctx );
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  CStdlibReqStrtoul_CheckRepresentatives( ctx );
+}
+
+/** @} */
