@@ -23,13 +23,17 @@ links:
 - role: interface-ingroup
   uid: group
 - description: |
-    The ${.:/params[0]/name} parameter is not a valid
-    ${/glossary/countingsemaphore:/term}.
+    The ${.:/params[0]/name} parameter is ${/c/if/null:/name}.
   role: errno
   uid: /c/errno/if/einval
 - description: |
-    The maximum allowable value for a ${/glossary/countingsemaphore:/term} would be
-    exceeded.
+    The object referenced by the ${.:/params[0]/name} parameter is not an
+    initialized ${/glossary/countingsemaphore:/term}.
+  role: errno
+  uid: /c/errno/if/einval
+- description: |
+    The value of the ${/glossary/countingsemaphore:/term} is
+    ${/c/if/sem_value_max:/name}.
   role: errno
   uid: /c/errno/if/eoverflow
 - role: reference
@@ -46,7 +50,7 @@ return:
   return: null
   return-values:
   - description: |
-      Returns zero on success.
+      The requested operation was successful.
     value: 0
   - description: |
       An error occurred. The ${/c/errno/if/errno:/name} is set to indicate the error.

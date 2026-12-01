@@ -9,6 +9,8 @@ links:
   uid: ../if/wait
 - role: requirement-refinement
   uid: /c/req/group-posix-api
+- role: function-implementation
+  uid: /score/sem/req/seize-wait
 - role: reference
   uid: /ref/std/posix-2024/sem-wait
 post-conditions:
@@ -30,7 +32,7 @@ post-conditions:
       The value of ${/c/errno/if/errno:/name} shall be ${/c/errno/if/einval:/name}.
   test-epilogue: null
   test-prologue: null
-- name: Sem
+- name: Object
   states:
   - name: Nop
     test-code: |
@@ -62,34 +64,26 @@ post-conditions:
 pre-conditions:
 - name: Sem
   states:
-  - name: Obj
-    test-code: |
-      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
-      ctx->sem = &ctx->sem_obj;
-    text: |
-      While the ${../if/wait:/params[0]/name} parameter references an object of type
-      ${/c/if/sem_t:/name}.
   - name: 'Null'
     test-code: |
       ctx->sem = NULL;
     text: |
       While the ${../if/wait:/params[0]/name} parameter is ${/c/if/null:/name}.
-  test-epilogue: null
-  test-prologue: null
-- name: Initialized
-  states:
-  - name: 'Yes'
+  - name: Invalid
     test-code: |
-      /* The object was initialized by the arrangement of pre-condition Sem */
-    text: |
-      While the object referenced by the ${../if/wait:/params[0]/name} parameter is
-      an initialized ${/glossary/countingsemaphore:/term} with a value of one.
-  - name: 'No'
-    test-code: |
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
       T_eq_int( sem_destroy( &ctx->sem_obj ), 0 );
+      ctx->sem = &ctx->sem_obj;
     text: |
       While the object referenced by the ${../if/wait:/params[0]/name} parameter is
       not an initialized ${/glossary/countingsemaphore:/term}.
+  - name: Init
+    test-code: |
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
+      ctx->sem = &ctx->sem_obj;
+    text: |
+      While the object referenced by the ${../if/wait:/params[0]/name} parameter is
+      an initialized ${/glossary/countingsemaphore:/term}.
   test-epilogue: null
   test-prologue: null
 rationale: |
@@ -98,7 +92,7 @@ rationale: |
   ${/c/errno/if/einval:/name} if the parameter is ${/c/if/null:/name} or
   references no initialized semaphore. These cases are specified here, since
   ${/score/sem/req/seize-wait:/spec} has no pre-condition for the validity of the
-  object. A destroyed semaphore gives state No of pre-condition Initialized.
+  object.
 
   For an initialized semaphore, post-condition Action alone specifies the call.
   Post-condition Action delegates the seize with all values and waiting threads
@@ -214,34 +208,28 @@ transition-map:
   post-conditions:
     Status:
     - if:
-      - pre-conditions:
-          Sem: 'Null'
-      - pre-conditions:
-          Initialized: 'No'
-      then: MinusOne
-    - else: N/A
+        pre-conditions:
+          Sem: Init
+      then: N/A
+    - else: MinusOne
     Errno:
     - if:
-        post-conditions:
-          Status: MinusOne
-      then: Inval
-    - else: N/A
-    Sem:
+        pre-conditions:
+          Sem: Init
+      then: N/A
+    - else: Inval
+    Object:
     - if:
         pre-conditions:
-          Initialized: 'No'
+          Sem: Invalid
       then: Nop
     - else: N/A
     Action:
     - if:
         pre-conditions:
-          Initialized: 'Yes'
+          Sem: Init
       then: SemSeizeWait
     - else: N/A
   pre-conditions:
     Sem: all
-    Initialized:
-      applicable:
-        pre-conditions:
-          Sem: Obj
 type: requirement

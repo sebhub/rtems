@@ -55,7 +55,7 @@ return:
   return: null
   return-values:
   - description: |
-      Returns zero on success.
+      The requested operation was successful.
     value: 0
   - description: |
       An error occurred. The ${/c/errno/if/errno:/name} is set to indicate the error.

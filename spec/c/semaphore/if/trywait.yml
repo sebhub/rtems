@@ -23,12 +23,16 @@ links:
 - role: interface-ingroup
   uid: group
 - description: |
-    The ${/glossary/countingsemaphore:/term} is currently locked.
+    The value of the ${/glossary/countingsemaphore:/term} is zero.
   role: errno
   uid: /c/errno/if/eagain
 - description: |
-    The ${.:/params[0]/name} parameter is not a valid
-    ${/glossary/countingsemaphore:/term}.
+    The ${.:/params[0]/name} parameter is ${/c/if/null:/name}.
+  role: errno
+  uid: /c/errno/if/einval
+- description: |
+    The object referenced by the ${.:/params[0]/name} parameter is not an
+    initialized ${/glossary/countingsemaphore:/term}.
   role: errno
   uid: /c/errno/if/einval
 - role: reference
@@ -45,7 +49,7 @@ return:
   return: null
   return-values:
   - description: |
-      Returns zero on success.
+      The requested operation was successful.
     value: 0
   - description: |
       An error occurred. The ${/c/errno/if/errno:/name} is set to indicate the error.

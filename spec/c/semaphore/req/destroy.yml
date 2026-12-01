@@ -19,11 +19,12 @@ post-conditions:
       T_eq_int( ctx->status, 0 );
     text: |
       The ${/glossary/returnvalue:/term} of ${../if/destroy:/name} shall be zero.
-  - name: Error
+  - name: MinusOne
     test-code: |
       T_eq_int( ctx->status, -1 );
     text: |
-      The ${/glossary/returnvalue:/term} of ${../if/destroy:/name} shall be -1.
+      The ${/glossary/returnvalue:/term} of ${../if/destroy:/name} shall be minus
+      one.
   test-epilogue: null
   test-prologue: null
 - name: Errno
@@ -32,17 +33,17 @@ post-conditions:
     test-code: |
       T_eq_int( ctx->errno_value, -1 );
     text: |
-      The ${/c/errno/if/errno:/name} shall not be changed by the directive call.
+      The value of ${/c/errno/if/errno:/name} shall not be modified.
   - name: Inval
     test-code: |
       T_eq_int( ctx->errno_value, EINVAL );
     text: |
-      The ${/c/errno/if/errno:/name} shall be equal to ${/c/errno/if/einval:/name}.
+      The value of ${/c/errno/if/errno:/name} shall be ${/c/errno/if/einval:/name}.
   - name: Busy
     test-code: |
       T_eq_int( ctx->errno_value, EBUSY );
     text: |
-      The ${/c/errno/if/errno:/name} shall be equal to ${/c/errno/if/ebusy:/name}.
+      The value of ${/c/errno/if/errno:/name} shall be ${/c/errno/if/ebusy:/name}.
   test-epilogue: null
   test-prologue: null
 - name: Object
@@ -51,9 +52,8 @@ post-conditions:
     test-code: |
       T_eq_ulong( ctx->sem->_flags, 0 );
     text: |
-      The ${/glossary/countingsemaphore:/term} referenced by the
-      ${../if/destroy:/params[0]/name} parameter shall no longer be an initialized
-      ${/glossary/countingsemaphore:/term}.
+      The object referenced by the ${../if/destroy:/params[0]/name} parameter shall
+      no longer be an initialized ${/glossary/countingsemaphore:/term}.
   - name: Nop
     test-code: |
       T_eq_mem( ctx->sem, &ctx->sem_before, sizeof( ctx->sem_before ) );
@@ -75,8 +75,7 @@ pre-conditions:
     test-code: |
       ctx->sem = NULL;
     text: |
-      While the ${../if/destroy:/params[0]/name} parameter is equal to
-      ${/c/if/null:/name}.
+      While the ${../if/destroy:/params[0]/name} parameter is ${/c/if/null:/name}.
   test-epilogue: null
   test-prologue: null
 - name: Valid
@@ -254,19 +253,19 @@ transition-map:
     - if:
         pre-conditions:
           Sem: 'Null'
-      then: Error
+      then: MinusOne
     - if:
         pre-conditions:
           Valid: 'No'
-      then: Error
+      then: MinusOne
     - if:
         pre-conditions:
           Named: 'Yes'
-      then: Error
+      then: MinusOne
     - if:
         pre-conditions:
           Busy: 'Yes'
-      then: Error
+      then: MinusOne
     - else: Ok
     Errno:
     - if:

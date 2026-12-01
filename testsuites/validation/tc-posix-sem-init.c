@@ -67,15 +67,17 @@ typedef enum {
 } CSemaphoreReqInit_Pre_Pshared;
 
 typedef enum {
-  CSemaphoreReqInit_Pre_Value_Valid,
+  CSemaphoreReqInit_Pre_Value_Below,
+  CSemaphoreReqInit_Pre_Value_BelowMax,
   CSemaphoreReqInit_Pre_Value_Max,
-  CSemaphoreReqInit_Pre_Value_TooBig,
+  CSemaphoreReqInit_Pre_Value_AboveMax,
+  CSemaphoreReqInit_Pre_Value_Huge,
   CSemaphoreReqInit_Pre_Value_NA
 } CSemaphoreReqInit_Pre_Value;
 
 typedef enum {
   CSemaphoreReqInit_Post_Status_Ok,
-  CSemaphoreReqInit_Post_Status_Error,
+  CSemaphoreReqInit_Post_Status_MinusOne,
   CSemaphoreReqInit_Post_Status_NA
 } CSemaphoreReqInit_Post_Status;
 
@@ -92,10 +94,9 @@ typedef enum {
 } CSemaphoreReqInit_Post_Object;
 
 typedef enum {
-  CSemaphoreReqInit_Post_Count_Valid,
-  CSemaphoreReqInit_Post_Count_Max,
-  CSemaphoreReqInit_Post_Count_NA
-} CSemaphoreReqInit_Post_Count;
+  CSemaphoreReqInit_Post_Value_Param,
+  CSemaphoreReqInit_Post_Value_NA
+} CSemaphoreReqInit_Post_Value;
 
 typedef enum {
   CSemaphoreReqInit_Post_Queue_Empty,
@@ -110,7 +111,7 @@ typedef struct {
   uint16_t Post_Status : 2;
   uint16_t Post_Errno : 2;
   uint16_t Post_Object : 2;
-  uint16_t Post_Count : 2;
+  uint16_t Post_Value : 1;
   uint16_t Post_Queue : 1;
 } CSemaphoreReqInit_Entry;
 
@@ -192,7 +193,7 @@ static const char *const CSemaphoreReqInit_PreDesc_Pshared[] =
   { "Zero", "NonZero", "NA" };
 
 static const char *const CSemaphoreReqInit_PreDesc_Value[] =
-  { "Valid", "Max", "TooBig", "NA" };
+  { "Below", "BelowMax", "Max", "AboveMax", "Huge", "NA" };
 
 static const char *const *const CSemaphoreReqInit_PreDesc[] = {
   CSemaphoreReqInit_PreDesc_Sem,
@@ -223,7 +224,7 @@ static void CSemaphoreReqInit_Pre_Sem_Prepare(
 
     case CSemaphoreReqInit_Pre_Sem_Null: {
       /*
-       * While the `sem` parameter is equal to NULL.
+       * While the `sem` parameter is NULL.
        */
       ctx->sem = NULL;
       break;
@@ -267,11 +268,19 @@ static void CSemaphoreReqInit_Pre_Value_Prepare(
 )
 {
   switch ( state ) {
-    case CSemaphoreReqInit_Pre_Value_Valid: {
+    case CSemaphoreReqInit_Pre_Value_Below: {
       /*
-       * While the `value` parameter is less than SEM_VALUE_MAX.
+       * While the `value` parameter is less than SEM_VALUE_MAX minus one.
        */
-      ctx->value = 1;
+      ctx->value = 0;
+      break;
+    }
+
+    case CSemaphoreReqInit_Pre_Value_BelowMax: {
+      /*
+       * While the `value` parameter is equal to SEM_VALUE_MAX minus one.
+       */
+      ctx->value = SEM_VALUE_MAX - 1;
       break;
     }
 
@@ -283,11 +292,19 @@ static void CSemaphoreReqInit_Pre_Value_Prepare(
       break;
     }
 
-    case CSemaphoreReqInit_Pre_Value_TooBig: {
+    case CSemaphoreReqInit_Pre_Value_AboveMax: {
       /*
-       * While the `value` parameter is greater than SEM_VALUE_MAX.
+       * While the `value` parameter is equal to SEM_VALUE_MAX plus one.
        */
       ctx->value = (unsigned int) SEM_VALUE_MAX + 1u;
+      break;
+    }
+
+    case CSemaphoreReqInit_Pre_Value_Huge: {
+      /*
+       * While the `value` parameter is greater than SEM_VALUE_MAX plus one.
+       */
+      ctx->value = UINT_MAX;
       break;
     }
 
@@ -310,9 +327,9 @@ static void CSemaphoreReqInit_Post_Status_Check(
       break;
     }
 
-    case CSemaphoreReqInit_Post_Status_Error: {
+    case CSemaphoreReqInit_Post_Status_MinusOne: {
       /*
-       * The return value of sem_init() shall be -1.
+       * The return value of sem_init() shall be minus one.
        */
       T_eq_int( ctx->status, -1 );
       break;
@@ -331,7 +348,7 @@ static void CSemaphoreReqInit_Post_Errno_Check(
   switch ( state ) {
     case CSemaphoreReqInit_Post_Errno_Nop: {
       /*
-       * The errno shall not be changed by the directive call.
+       * The value of errno shall not be modified.
        */
       T_eq_int( ctx->errno_value, -1 );
       break;
@@ -339,7 +356,7 @@ static void CSemaphoreReqInit_Post_Errno_Check(
 
     case CSemaphoreReqInit_Post_Errno_Inval: {
       /*
-       * The errno shall be equal to EINVAL.
+       * The value of errno shall be EINVAL.
        */
       T_eq_int( ctx->errno_value, EINVAL );
       break;
@@ -384,31 +401,22 @@ static void CSemaphoreReqInit_Post_Object_Check(
   }
 }
 
-static void CSemaphoreReqInit_Post_Count_Check(
+static void CSemaphoreReqInit_Post_Value_Check(
   CSemaphoreReqInit_Context   *ctx,
-  CSemaphoreReqInit_Post_Count state
+  CSemaphoreReqInit_Post_Value state
 )
 {
   switch ( state ) {
-    case CSemaphoreReqInit_Post_Count_Valid: {
+    case CSemaphoreReqInit_Post_Value_Param: {
       /*
-       * The count of the counting semaphore referenced by the `sem` parameter
-       * shall be equal to the value of the `value` parameter.
+       * The value of the counting semaphore referenced by the `sem` parameter
+       * shall be equal to the `value` parameter.
        */
       T_eq_u32( SemOf( ctx )->count, ctx->value );
       break;
     }
 
-    case CSemaphoreReqInit_Post_Count_Max: {
-      /*
-       * The count of the counting semaphore referenced by the `sem` parameter
-       * shall be SEM_VALUE_MAX.
-       */
-      T_eq_u32( SemOf( ctx )->count, SEM_VALUE_MAX );
-      break;
-    }
-
-    case CSemaphoreReqInit_Post_Count_NA:
+    case CSemaphoreReqInit_Post_Value_NA:
       break;
   }
 }
@@ -451,26 +459,22 @@ static const CSemaphoreReqInit_Entry
 CSemaphoreReqInit_Entries[] = {
   { 1, 0, 0, 0, CSemaphoreReqInit_Post_Status_NA,
     CSemaphoreReqInit_Post_Errno_NA, CSemaphoreReqInit_Post_Object_NA,
-    CSemaphoreReqInit_Post_Count_NA, CSemaphoreReqInit_Post_Queue_NA },
+    CSemaphoreReqInit_Post_Value_NA, CSemaphoreReqInit_Post_Queue_NA },
   { 0, 0, 0, 0, CSemaphoreReqInit_Post_Status_Ok,
     CSemaphoreReqInit_Post_Errno_Nop,
     CSemaphoreReqInit_Post_Object_Initialized,
-    CSemaphoreReqInit_Post_Count_Valid, CSemaphoreReqInit_Post_Queue_Empty },
-  { 0, 0, 0, 0, CSemaphoreReqInit_Post_Status_Ok,
-    CSemaphoreReqInit_Post_Errno_Nop,
-    CSemaphoreReqInit_Post_Object_Initialized,
-    CSemaphoreReqInit_Post_Count_Max, CSemaphoreReqInit_Post_Queue_Empty },
-  { 0, 0, 0, 0, CSemaphoreReqInit_Post_Status_Error,
+    CSemaphoreReqInit_Post_Value_Param, CSemaphoreReqInit_Post_Queue_Empty },
+  { 0, 0, 0, 0, CSemaphoreReqInit_Post_Status_MinusOne,
     CSemaphoreReqInit_Post_Errno_Inval, CSemaphoreReqInit_Post_Object_Nop,
-    CSemaphoreReqInit_Post_Count_NA, CSemaphoreReqInit_Post_Queue_NA },
-  { 0, 0, 0, 1, CSemaphoreReqInit_Post_Status_Error,
+    CSemaphoreReqInit_Post_Value_NA, CSemaphoreReqInit_Post_Queue_NA },
+  { 0, 0, 0, 1, CSemaphoreReqInit_Post_Status_MinusOne,
     CSemaphoreReqInit_Post_Errno_Inval, CSemaphoreReqInit_Post_Object_NA,
-    CSemaphoreReqInit_Post_Count_NA, CSemaphoreReqInit_Post_Queue_NA }
+    CSemaphoreReqInit_Post_Value_NA, CSemaphoreReqInit_Post_Queue_NA }
 };
 
 static const uint8_t
 CSemaphoreReqInit_Map[] = {
-  1, 2, 3, 1, 2, 3, 4, 0, 0, 4, 0, 0
+  1, 1, 1, 2, 2, 1, 1, 1, 2, 2, 3, 0, 0, 0, 0, 3, 0, 0, 0, 0
 };
 
 /* clang-format on */
@@ -530,7 +534,7 @@ static void CSemaphoreReqInit_TestVariant( CSemaphoreReqInit_Context *ctx )
   CSemaphoreReqInit_Post_Status_Check( ctx, ctx->Map.entry.Post_Status );
   CSemaphoreReqInit_Post_Errno_Check( ctx, ctx->Map.entry.Post_Errno );
   CSemaphoreReqInit_Post_Object_Check( ctx, ctx->Map.entry.Post_Object );
-  CSemaphoreReqInit_Post_Count_Check( ctx, ctx->Map.entry.Post_Count );
+  CSemaphoreReqInit_Post_Value_Check( ctx, ctx->Map.entry.Post_Value );
   CSemaphoreReqInit_Post_Queue_Check( ctx, ctx->Map.entry.Post_Queue );
 }
 
@@ -556,7 +560,7 @@ T_TEST_CASE_FIXTURE( CSemaphoreReqInit, &CSemaphoreReqInit_Fixture )
       ++ctx->Map.pci[ 1 ]
     ) {
       for (
-        ctx->Map.pci[ 2 ] = CSemaphoreReqInit_Pre_Value_Valid;
+        ctx->Map.pci[ 2 ] = CSemaphoreReqInit_Pre_Value_Below;
         ctx->Map.pci[ 2 ] < CSemaphoreReqInit_Pre_Value_NA;
         ++ctx->Map.pci[ 2 ]
       ) {

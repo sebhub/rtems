@@ -37,10 +37,12 @@
 #endif
 
 #include <errno.h>
+#include <limits.h>
 #include <semaphore.h>
 #include <string.h>
 #include <time.h>
 
+#include "tr-sem-seize-wait.h"
 #include "tx-support.h"
 #include "tx-thread-queue.h"
 
@@ -57,30 +59,26 @@
  */
 
 typedef enum {
-  CSemaphoreReqTimedwait_Pre_Sem_Obj,
   CSemaphoreReqTimedwait_Pre_Sem_Null,
+  CSemaphoreReqTimedwait_Pre_Sem_Invalid,
+  CSemaphoreReqTimedwait_Pre_Sem_Init,
   CSemaphoreReqTimedwait_Pre_Sem_NA
 } CSemaphoreReqTimedwait_Pre_Sem;
 
 typedef enum {
-  CSemaphoreReqTimedwait_Pre_Initialized_Yes,
-  CSemaphoreReqTimedwait_Pre_Initialized_No,
-  CSemaphoreReqTimedwait_Pre_Initialized_NA
-} CSemaphoreReqTimedwait_Pre_Initialized;
+  CSemaphoreReqTimedwait_Pre_Timeout_Future,
+  CSemaphoreReqTimedwait_Pre_Timeout_Past,
+  CSemaphoreReqTimedwait_Pre_Timeout_Invalid,
+  CSemaphoreReqTimedwait_Pre_Timeout_Null,
+  CSemaphoreReqTimedwait_Pre_Timeout_NA
+} CSemaphoreReqTimedwait_Pre_Timeout;
 
 typedef enum {
   CSemaphoreReqTimedwait_Pre_Value_Zero,
   CSemaphoreReqTimedwait_Pre_Value_One,
+  CSemaphoreReqTimedwait_Pre_Value_AboveOne,
   CSemaphoreReqTimedwait_Pre_Value_NA
 } CSemaphoreReqTimedwait_Pre_Value;
-
-typedef enum {
-  CSemaphoreReqTimedwait_Pre_Abstime_Future,
-  CSemaphoreReqTimedwait_Pre_Abstime_Past,
-  CSemaphoreReqTimedwait_Pre_Abstime_Invalid,
-  CSemaphoreReqTimedwait_Pre_Abstime_Null,
-  CSemaphoreReqTimedwait_Pre_Abstime_NA
-} CSemaphoreReqTimedwait_Pre_Abstime;
 
 typedef enum {
   CSemaphoreReqTimedwait_Post_Status_Ok,
@@ -90,32 +88,31 @@ typedef enum {
 
 typedef enum {
   CSemaphoreReqTimedwait_Post_Errno_Inval,
-  CSemaphoreReqTimedwait_Post_Errno_Timedout,
+  CSemaphoreReqTimedwait_Post_Errno_TimedOut,
   CSemaphoreReqTimedwait_Post_Errno_Nop,
   CSemaphoreReqTimedwait_Post_Errno_NA
 } CSemaphoreReqTimedwait_Post_Errno;
 
 typedef enum {
-  CSemaphoreReqTimedwait_Post_Sem_Decremented,
-  CSemaphoreReqTimedwait_Post_Sem_Nop,
-  CSemaphoreReqTimedwait_Post_Sem_NA
-} CSemaphoreReqTimedwait_Post_Sem;
+  CSemaphoreReqTimedwait_Post_Object_Decremented,
+  CSemaphoreReqTimedwait_Post_Object_Nop,
+  CSemaphoreReqTimedwait_Post_Object_NA
+} CSemaphoreReqTimedwait_Post_Object;
 
 typedef enum {
-  CSemaphoreReqTimedwait_Post_Wake_Zero,
-  CSemaphoreReqTimedwait_Post_Wake_NA
-} CSemaphoreReqTimedwait_Post_Wake;
+  CSemaphoreReqTimedwait_Post_Action_SemSeizeWait,
+  CSemaphoreReqTimedwait_Post_Action_NA
+} CSemaphoreReqTimedwait_Post_Action;
 
 typedef struct {
   uint16_t Skip : 1;
   uint16_t Pre_Sem_NA : 1;
-  uint16_t Pre_Initialized_NA : 1;
+  uint16_t Pre_Timeout_NA : 1;
   uint16_t Pre_Value_NA : 1;
-  uint16_t Pre_Abstime_NA : 1;
   uint16_t Post_Status : 2;
   uint16_t Post_Errno : 2;
-  uint16_t Post_Sem : 2;
-  uint16_t Post_Wake : 1;
+  uint16_t Post_Object : 2;
+  uint16_t Post_Action : 1;
 } CSemaphoreReqTimedwait_Entry;
 
 /**
@@ -128,16 +125,6 @@ typedef struct {
   TQSemContext tq_sem_ctx;
 
   /**
-   * @brief This member is true, if the value of the semaphore is zero.
-   */
-  bool value_zero;
-
-  /**
-   * @brief This member is true, if the absolute time is in the future.
-   */
-  bool abstime_future;
-
-  /**
    * @brief This member specifies the `sem` parameter value.
    */
   sem_t *sem;
@@ -145,7 +132,13 @@ typedef struct {
   /**
    * @brief This member specifies the `abs_timeout` parameter value.
    */
-  const struct timespec *abstime;
+  const struct timespec *timeout;
+
+  /**
+   * @brief This member contains the value of the semaphore which the
+   *   pre-condition arranges.
+   */
+  unsigned int value;
 
   /**
    * @brief This member contains the return value of the sem_timedwait() call.
@@ -153,8 +146,8 @@ typedef struct {
   int status;
 
   /**
-   * @brief This member contains the return value of the errno after the
-   *   sem_timedwait() call.
+   * @brief This member contains the value of errno after the sem_timedwait()
+   *   call.
    */
   int errno_value;
 
@@ -173,19 +166,19 @@ typedef struct {
    * @brief This member contains the object referenced by the `abs_timeout`
    *   parameter.
    */
-  struct timespec abstime_obj;
+  struct timespec timeout_obj;
 
   struct {
     /**
      * @brief This member defines the pre-condition indices for the next
      *   action.
      */
-    size_t pci[ 4 ];
+    size_t pci[ 3 ];
 
     /**
      * @brief This member defines the pre-condition states for the next action.
      */
-    size_t pcs[ 4 ];
+    size_t pcs[ 3 ];
 
     /**
      * @brief If this member is true, then the test action loop is executed.
@@ -213,22 +206,18 @@ typedef struct {
 static CSemaphoreReqTimedwait_Context CSemaphoreReqTimedwait_Instance;
 
 static const char *const CSemaphoreReqTimedwait_PreDesc_Sem[] =
-  { "Obj", "Null", "NA" };
+  { "Null", "Invalid", "Init", "NA" };
 
-static const char *const CSemaphoreReqTimedwait_PreDesc_Initialized[] =
-  { "Yes", "No", "NA" };
+static const char *const CSemaphoreReqTimedwait_PreDesc_Timeout[] =
+  { "Future", "Past", "Invalid", "Null", "NA" };
 
 static const char *const CSemaphoreReqTimedwait_PreDesc_Value[] =
-  { "Zero", "One", "NA" };
-
-static const char *const CSemaphoreReqTimedwait_PreDesc_Abstime[] =
-  { "Future", "Past", "Invalid", "Null", "NA" };
+  { "Zero", "One", "AboveOne", "NA" };
 
 static const char *const *const CSemaphoreReqTimedwait_PreDesc[] = {
   CSemaphoreReqTimedwait_PreDesc_Sem,
-  CSemaphoreReqTimedwait_PreDesc_Initialized,
+  CSemaphoreReqTimedwait_PreDesc_Timeout,
   CSemaphoreReqTimedwait_PreDesc_Value,
-  CSemaphoreReqTimedwait_PreDesc_Abstime,
   NULL
 };
 
@@ -257,15 +246,6 @@ static void CSemaphoreReqTimedwait_Pre_Sem_Prepare(
 )
 {
   switch ( state ) {
-    case CSemaphoreReqTimedwait_Pre_Sem_Obj: {
-      /*
-       * While the `sem` parameter references an object of type sem_t.
-       */
-      T_eq_int( sem_init( &ctx->sem_obj, 0, 0 ), 0 );
-      ctx->sem = &ctx->sem_obj;
-      break;
-    }
-
     case CSemaphoreReqTimedwait_Pre_Sem_Null: {
       /*
        * While the `sem` parameter is NULL.
@@ -274,36 +254,81 @@ static void CSemaphoreReqTimedwait_Pre_Sem_Prepare(
       break;
     }
 
+    case CSemaphoreReqTimedwait_Pre_Sem_Invalid: {
+      /*
+       * While the object referenced by the `sem` parameter is not an
+       * initialized counting semaphore.
+       */
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
+      T_eq_int( sem_destroy( &ctx->sem_obj ), 0 );
+      ctx->sem = &ctx->sem_obj;
+      break;
+    }
+
+    case CSemaphoreReqTimedwait_Pre_Sem_Init: {
+      /*
+       * While the object referenced by the `sem` parameter is an initialized
+       * counting semaphore.
+       */
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
+      ctx->sem = &ctx->sem_obj;
+      break;
+    }
+
     case CSemaphoreReqTimedwait_Pre_Sem_NA:
       break;
   }
 }
 
-static void CSemaphoreReqTimedwait_Pre_Initialized_Prepare(
-  CSemaphoreReqTimedwait_Context        *ctx,
-  CSemaphoreReqTimedwait_Pre_Initialized state
+static void CSemaphoreReqTimedwait_Pre_Timeout_Prepare(
+  CSemaphoreReqTimedwait_Context    *ctx,
+  CSemaphoreReqTimedwait_Pre_Timeout state
 )
 {
   switch ( state ) {
-    case CSemaphoreReqTimedwait_Pre_Initialized_Yes: {
+    case CSemaphoreReqTimedwait_Pre_Timeout_Future: {
       /*
-       * While the object referenced by the `sem` parameter is an initialized
-       * counting semaphore.
+       * While the `abs_timeout` parameter references a valid time point which
+       * is later than the current time of CLOCK_REALTIME.
        */
-      /* The object was initialized by the arrangement of pre-condition Sem */
+      T_eq_int( clock_gettime( CLOCK_REALTIME, &ctx->timeout_obj ), 0 );
+      ctx->timeout_obj.tv_sec += 3600;
+      ctx->timeout_obj.tv_nsec = 0;
+      ctx->timeout = &ctx->timeout_obj;
       break;
     }
 
-    case CSemaphoreReqTimedwait_Pre_Initialized_No: {
+    case CSemaphoreReqTimedwait_Pre_Timeout_Past: {
       /*
-       * While the object referenced by the `sem` parameter is not an
-       * initialized counting semaphore.
+       * While the `abs_timeout` parameter references a valid time point which
+       * is not later than the current time of CLOCK_REALTIME.
        */
-      T_eq_int( sem_destroy( &ctx->sem_obj ), 0 );
+      ctx->timeout_obj.tv_sec = 0;
+      ctx->timeout_obj.tv_nsec = 0;
+      ctx->timeout = &ctx->timeout_obj;
       break;
     }
 
-    case CSemaphoreReqTimedwait_Pre_Initialized_NA:
+    case CSemaphoreReqTimedwait_Pre_Timeout_Invalid: {
+      /*
+       * While the `abs_timeout` parameter references an object which is not a
+       * valid time point.
+       */
+      ctx->timeout_obj.tv_sec = 0;
+      ctx->timeout_obj.tv_nsec = 1000000000;
+      ctx->timeout = &ctx->timeout_obj;
+      break;
+    }
+
+    case CSemaphoreReqTimedwait_Pre_Timeout_Null: {
+      /*
+       * While the `abs_timeout` parameter is NULL.
+       */
+      ctx->timeout = NULL;
+      break;
+    }
+
+    case CSemaphoreReqTimedwait_Pre_Timeout_NA:
       break;
   }
 }
@@ -318,8 +343,8 @@ static void CSemaphoreReqTimedwait_Pre_Value_Prepare(
       /*
        * While the value of the counting semaphore is zero.
        */
-      ctx->sem_obj._Semaphore._count = 0;
-      ctx->value_zero = true;
+      ctx->value = 0;
+      ctx->sem_obj._Semaphore._count = ctx->value;
       break;
     }
 
@@ -327,64 +352,21 @@ static void CSemaphoreReqTimedwait_Pre_Value_Prepare(
       /*
        * While the value of the counting semaphore is one.
        */
-      ctx->sem_obj._Semaphore._count = 1;
+      ctx->value = 1;
+      ctx->sem_obj._Semaphore._count = ctx->value;
+      break;
+    }
+
+    case CSemaphoreReqTimedwait_Pre_Value_AboveOne: {
+      /*
+       * While the value of the counting semaphore is greater than one.
+       */
+      ctx->value = SEM_VALUE_MAX;
+      ctx->sem_obj._Semaphore._count = ctx->value;
       break;
     }
 
     case CSemaphoreReqTimedwait_Pre_Value_NA:
-      break;
-  }
-}
-
-static void CSemaphoreReqTimedwait_Pre_Abstime_Prepare(
-  CSemaphoreReqTimedwait_Context    *ctx,
-  CSemaphoreReqTimedwait_Pre_Abstime state
-)
-{
-  switch ( state ) {
-    case CSemaphoreReqTimedwait_Pre_Abstime_Future: {
-      /*
-       * While the `abs_timeout` parameter references a valid absolute time
-       * which is in the future.
-       */
-      T_eq_int( clock_gettime( CLOCK_REALTIME, &ctx->abstime_obj ), 0 );
-      ++ctx->abstime_obj.tv_sec;
-      ctx->abstime = &ctx->abstime_obj;
-      ctx->abstime_future = true;
-      break;
-    }
-
-    case CSemaphoreReqTimedwait_Pre_Abstime_Past: {
-      /*
-       * While the `abs_timeout` parameter references a valid absolute time
-       * which is not in the future.
-       */
-      ctx->abstime_obj.tv_sec = 0;
-      ctx->abstime_obj.tv_nsec = 0;
-      ctx->abstime = &ctx->abstime_obj;
-      break;
-    }
-
-    case CSemaphoreReqTimedwait_Pre_Abstime_Invalid: {
-      /*
-       * While the `abs_timeout` parameter references an absolute time with a
-       * nanoseconds value which is not in the range from zero to 999999999.
-       */
-      ctx->abstime_obj.tv_sec = 0;
-      ctx->abstime_obj.tv_nsec = 1000000000;
-      ctx->abstime = &ctx->abstime_obj;
-      break;
-    }
-
-    case CSemaphoreReqTimedwait_Pre_Abstime_Null: {
-      /*
-       * While the `abs_timeout` parameter is NULL.
-       */
-      ctx->abstime = NULL;
-      break;
-    }
-
-    case CSemaphoreReqTimedwait_Pre_Abstime_NA:
       break;
   }
 }
@@ -430,7 +412,7 @@ static void CSemaphoreReqTimedwait_Post_Errno_Check(
       break;
     }
 
-    case CSemaphoreReqTimedwait_Post_Errno_Timedout: {
+    case CSemaphoreReqTimedwait_Post_Errno_TimedOut: {
       /*
        * The value of errno shall be ETIMEDOUT.
        */
@@ -451,28 +433,22 @@ static void CSemaphoreReqTimedwait_Post_Errno_Check(
   }
 }
 
-static void CSemaphoreReqTimedwait_Post_Sem_Check(
-  CSemaphoreReqTimedwait_Context *ctx,
-  CSemaphoreReqTimedwait_Post_Sem state
+static void CSemaphoreReqTimedwait_Post_Object_Check(
+  CSemaphoreReqTimedwait_Context    *ctx,
+  CSemaphoreReqTimedwait_Post_Object state
 )
 {
   switch ( state ) {
-    case CSemaphoreReqTimedwait_Post_Sem_Decremented: {
+    case CSemaphoreReqTimedwait_Post_Object_Decremented: {
       /*
        * The value of the counting semaphore referenced by the `sem` parameter
-       * shall be decremented by one, and the object shall not be modified
-       * otherwise.
+       * shall be one less than before the call.
        */
-      sem_t expected;
-
-      memcpy( &expected, &ctx->sem_before, sizeof( expected ) );
-      expected._Semaphore._count = 0;
-      ExpectReleasedLock( ctx, &expected );
-      T_eq_mem( &ctx->sem_obj, &expected, sizeof( ctx->sem_obj ) );
+      T_eq_uint( ctx->sem_obj._Semaphore._count, ctx->value - 1 );
       break;
     }
 
-    case CSemaphoreReqTimedwait_Post_Sem_Nop: {
+    case CSemaphoreReqTimedwait_Post_Object_Nop: {
       /*
        * The object referenced by the `sem` parameter shall not be modified.
        */
@@ -484,30 +460,35 @@ static void CSemaphoreReqTimedwait_Post_Sem_Check(
       break;
     }
 
-    case CSemaphoreReqTimedwait_Post_Sem_NA:
+    case CSemaphoreReqTimedwait_Post_Object_NA:
       break;
   }
 }
 
-static void CSemaphoreReqTimedwait_Post_Wake_Check(
-  CSemaphoreReqTimedwait_Context  *ctx,
-  CSemaphoreReqTimedwait_Post_Wake state
+static void CSemaphoreReqTimedwait_Post_Action_Check(
+  CSemaphoreReqTimedwait_Context    *ctx,
+  CSemaphoreReqTimedwait_Post_Action state
 )
 {
   switch ( state ) {
-    case CSemaphoreReqTimedwait_Post_Wake_Zero: {
+    case CSemaphoreReqTimedwait_Post_Action_SemSeizeWait: {
       /*
-       * The return value of sem_timedwait() for the blocked thread shall be
-       * zero after another thread posted the semaphore.
+       * The calling thread shall wait to seize the counting semaphore
+       * referenced by the `sem` parameter as specified by
+       * spec:/score/sem/req/seize-wait where the thread queue of the semaphore
+       * uses the priority discipline and the directive waits with a timeout at
+       * a time point of CLOCK_REALTIME.
        */
-      T_eq_int(
-        ctx->tq_sem_ctx.base.status[ TQ_BLOCKER_A ],
-        TQConvertStatus( &ctx->tq_sem_ctx.base, STATUS_SUCCESSFUL )
-      );
+      T_eq_int( ctx->status, 0 );
+      T_eq_int( sem_post( ctx->sem ), 0 );
+      ctx->tq_sem_ctx.base.thread_queue_object = ctx->sem;
+      ctx->tq_sem_ctx.base.wait = TQ_WAIT_REALTIME;
+      ctx->tq_sem_ctx.base.timeout_realtime = ctx->timeout_obj;
+      ScoreSemReqSeizeWait_Run( &ctx->tq_sem_ctx );
       break;
     }
 
-    case CSemaphoreReqTimedwait_Post_Wake_NA:
+    case CSemaphoreReqTimedwait_Post_Action_NA:
       break;
   }
 }
@@ -515,7 +496,7 @@ static void CSemaphoreReqTimedwait_Post_Wake_Check(
 static void CSemaphoreReqTimedwait_Setup( CSemaphoreReqTimedwait_Context *ctx )
 {
   SetSelfPriority( PRIO_NORMAL );
-  memset( ctx, 0, sizeof( *ctx ) );
+  memset( &ctx->tq_sem_ctx, 0, sizeof( ctx->tq_sem_ctx ) );
   ctx->tq_sem_ctx.base.enqueue_variant = TQ_ENQUEUE_BLOCKS;
   ctx->tq_sem_ctx.base.discipline = TQ_PRIORITY;
   ctx->tq_sem_ctx.base.deadlock = TQ_DEADLOCK_FATAL;
@@ -561,8 +542,6 @@ static void CSemaphoreReqTimedwait_Prepare(
 )
 {
   memset( &ctx->sem_obj, 0, sizeof( ctx->sem_obj ) );
-  ctx->value_zero = false;
-  ctx->abstime_future = false;
 }
 
 static void CSemaphoreReqTimedwait_Action(
@@ -571,23 +550,8 @@ static void CSemaphoreReqTimedwait_Action(
 {
   memcpy( &ctx->sem_before, &ctx->sem_obj, sizeof( ctx->sem_before ) );
   errno = ERRNO_POISON;
-
-  if (
-    ctx->sem == &ctx->sem_obj && ctx->sem_obj._flags != 0 && ctx->value_zero &&
-    ctx->abstime_future
-  ) {
-    ctx->tq_sem_ctx.base.thread_queue_object = &ctx->sem_obj;
-    TQSendAndWaitForExecutionStop(
-      &ctx->tq_sem_ctx.base,
-      TQ_BLOCKER_A,
-      TQ_EVENT_ENQUEUE_TIMED | TQ_EVENT_RUNNER_SYNC
-    );
-    T_eq_int( sem_post( &ctx->sem_obj ), 0 );
-    TQSynchronizeRunner();
-  } else {
-    ctx->status = sem_timedwait( ctx->sem, ctx->abstime );
-    ctx->errno_value = errno;
-  }
+  ctx->status = sem_timedwait( ctx->sem, ctx->timeout );
+  ctx->errno_value = errno;
 }
 
 static void CSemaphoreReqTimedwait_Cleanup(
@@ -603,31 +567,40 @@ static void CSemaphoreReqTimedwait_Cleanup(
 
 static const CSemaphoreReqTimedwait_Entry
 CSemaphoreReqTimedwait_Entries[] = {
-  { 1, 0, 0, 0, 0, CSemaphoreReqTimedwait_Post_Status_NA,
-    CSemaphoreReqTimedwait_Post_Errno_NA, CSemaphoreReqTimedwait_Post_Sem_NA,
-    CSemaphoreReqTimedwait_Post_Wake_NA },
-  { 0, 0, 0, 0, 0, CSemaphoreReqTimedwait_Post_Status_MinusOne,
-    CSemaphoreReqTimedwait_Post_Errno_Inval,
-    CSemaphoreReqTimedwait_Post_Sem_Nop, CSemaphoreReqTimedwait_Post_Wake_NA },
-  { 0, 0, 0, 0, 0, CSemaphoreReqTimedwait_Post_Status_Ok,
+  { 1, 0, 0, 0, CSemaphoreReqTimedwait_Post_Status_NA,
+    CSemaphoreReqTimedwait_Post_Errno_NA,
+    CSemaphoreReqTimedwait_Post_Object_NA,
+    CSemaphoreReqTimedwait_Post_Action_NA },
+  { 0, 0, 0, 0, CSemaphoreReqTimedwait_Post_Status_Ok,
     CSemaphoreReqTimedwait_Post_Errno_Nop,
-    CSemaphoreReqTimedwait_Post_Sem_Decremented,
-    CSemaphoreReqTimedwait_Post_Wake_NA },
-  { 0, 0, 0, 0, 0, CSemaphoreReqTimedwait_Post_Status_NA,
-    CSemaphoreReqTimedwait_Post_Errno_NA, CSemaphoreReqTimedwait_Post_Sem_NA,
-    CSemaphoreReqTimedwait_Post_Wake_Zero },
-  { 0, 0, 0, 0, 0, CSemaphoreReqTimedwait_Post_Status_MinusOne,
-    CSemaphoreReqTimedwait_Post_Errno_Timedout,
-    CSemaphoreReqTimedwait_Post_Sem_Nop, CSemaphoreReqTimedwait_Post_Wake_NA },
-  { 0, 0, 1, 1, 1, CSemaphoreReqTimedwait_Post_Status_MinusOne,
+    CSemaphoreReqTimedwait_Post_Object_Decremented,
+    CSemaphoreReqTimedwait_Post_Action_NA },
+  { 0, 0, 0, 0, CSemaphoreReqTimedwait_Post_Status_MinusOne,
     CSemaphoreReqTimedwait_Post_Errno_Inval,
-    CSemaphoreReqTimedwait_Post_Sem_NA, CSemaphoreReqTimedwait_Post_Wake_NA }
+    CSemaphoreReqTimedwait_Post_Object_Nop,
+    CSemaphoreReqTimedwait_Post_Action_NA },
+  { 0, 0, 1, 1, CSemaphoreReqTimedwait_Post_Status_MinusOne,
+    CSemaphoreReqTimedwait_Post_Errno_Inval,
+    CSemaphoreReqTimedwait_Post_Object_NA,
+    CSemaphoreReqTimedwait_Post_Action_NA },
+  { 0, 0, 1, 1, CSemaphoreReqTimedwait_Post_Status_MinusOne,
+    CSemaphoreReqTimedwait_Post_Errno_Inval,
+    CSemaphoreReqTimedwait_Post_Object_Nop,
+    CSemaphoreReqTimedwait_Post_Action_NA },
+  { 0, 0, 0, 1, CSemaphoreReqTimedwait_Post_Status_NA,
+    CSemaphoreReqTimedwait_Post_Errno_NA,
+    CSemaphoreReqTimedwait_Post_Object_NA,
+    CSemaphoreReqTimedwait_Post_Action_SemSeizeWait },
+  { 0, 0, 0, 0, CSemaphoreReqTimedwait_Post_Status_MinusOne,
+    CSemaphoreReqTimedwait_Post_Errno_TimedOut,
+    CSemaphoreReqTimedwait_Post_Object_Nop,
+    CSemaphoreReqTimedwait_Post_Action_NA }
 };
 
 static const uint8_t
 CSemaphoreReqTimedwait_Map[] = {
-  3, 4, 1, 1, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0
+  3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0,
+  0, 6, 1, 1, 2, 1, 1, 2, 1, 1
 };
 
 /* clang-format on */
@@ -670,8 +643,8 @@ static void CSemaphoreReqTimedwait_SetPreConditionStates(
 {
   ctx->Map.pcs[ 0 ] = ctx->Map.pci[ 0 ];
 
-  if ( ctx->Map.entry.Pre_Initialized_NA ) {
-    ctx->Map.pcs[ 1 ] = CSemaphoreReqTimedwait_Pre_Initialized_NA;
+  if ( ctx->Map.entry.Pre_Timeout_NA ) {
+    ctx->Map.pcs[ 1 ] = CSemaphoreReqTimedwait_Pre_Timeout_NA;
   } else {
     ctx->Map.pcs[ 1 ] = ctx->Map.pci[ 1 ];
   }
@@ -681,12 +654,6 @@ static void CSemaphoreReqTimedwait_SetPreConditionStates(
   } else {
     ctx->Map.pcs[ 2 ] = ctx->Map.pci[ 2 ];
   }
-
-  if ( ctx->Map.entry.Pre_Abstime_NA ) {
-    ctx->Map.pcs[ 3 ] = CSemaphoreReqTimedwait_Pre_Abstime_NA;
-  } else {
-    ctx->Map.pcs[ 3 ] = ctx->Map.pci[ 3 ];
-  }
 }
 
 static void CSemaphoreReqTimedwait_TestVariant(
@@ -694,14 +661,13 @@ static void CSemaphoreReqTimedwait_TestVariant(
 )
 {
   CSemaphoreReqTimedwait_Pre_Sem_Prepare( ctx, ctx->Map.pcs[ 0 ] );
-  CSemaphoreReqTimedwait_Pre_Initialized_Prepare( ctx, ctx->Map.pcs[ 1 ] );
+  CSemaphoreReqTimedwait_Pre_Timeout_Prepare( ctx, ctx->Map.pcs[ 1 ] );
   CSemaphoreReqTimedwait_Pre_Value_Prepare( ctx, ctx->Map.pcs[ 2 ] );
-  CSemaphoreReqTimedwait_Pre_Abstime_Prepare( ctx, ctx->Map.pcs[ 3 ] );
   CSemaphoreReqTimedwait_Action( ctx );
   CSemaphoreReqTimedwait_Post_Status_Check( ctx, ctx->Map.entry.Post_Status );
   CSemaphoreReqTimedwait_Post_Errno_Check( ctx, ctx->Map.entry.Post_Errno );
-  CSemaphoreReqTimedwait_Post_Sem_Check( ctx, ctx->Map.entry.Post_Sem );
-  CSemaphoreReqTimedwait_Post_Wake_Check( ctx, ctx->Map.entry.Post_Wake );
+  CSemaphoreReqTimedwait_Post_Object_Check( ctx, ctx->Map.entry.Post_Object );
+  CSemaphoreReqTimedwait_Post_Action_Check( ctx, ctx->Map.entry.Post_Action );
 }
 
 /**
@@ -716,13 +682,13 @@ T_TEST_CASE_FIXTURE( CSemaphoreReqTimedwait, &CSemaphoreReqTimedwait_Fixture )
   ctx->Map.index = 0;
 
   for (
-    ctx->Map.pci[ 0 ] = CSemaphoreReqTimedwait_Pre_Sem_Obj;
+    ctx->Map.pci[ 0 ] = CSemaphoreReqTimedwait_Pre_Sem_Null;
     ctx->Map.pci[ 0 ] < CSemaphoreReqTimedwait_Pre_Sem_NA;
     ++ctx->Map.pci[ 0 ]
   ) {
     for (
-      ctx->Map.pci[ 1 ] = CSemaphoreReqTimedwait_Pre_Initialized_Yes;
-      ctx->Map.pci[ 1 ] < CSemaphoreReqTimedwait_Pre_Initialized_NA;
+      ctx->Map.pci[ 1 ] = CSemaphoreReqTimedwait_Pre_Timeout_Future;
+      ctx->Map.pci[ 1 ] < CSemaphoreReqTimedwait_Pre_Timeout_NA;
       ++ctx->Map.pci[ 1 ]
     ) {
       for (
@@ -730,22 +696,16 @@ T_TEST_CASE_FIXTURE( CSemaphoreReqTimedwait, &CSemaphoreReqTimedwait_Fixture )
         ctx->Map.pci[ 2 ] < CSemaphoreReqTimedwait_Pre_Value_NA;
         ++ctx->Map.pci[ 2 ]
       ) {
-        for (
-          ctx->Map.pci[ 3 ] = CSemaphoreReqTimedwait_Pre_Abstime_Future;
-          ctx->Map.pci[ 3 ] < CSemaphoreReqTimedwait_Pre_Abstime_NA;
-          ++ctx->Map.pci[ 3 ]
-        ) {
-          ctx->Map.entry = CSemaphoreReqTimedwait_PopEntry( ctx );
+        ctx->Map.entry = CSemaphoreReqTimedwait_PopEntry( ctx );
 
-          if ( ctx->Map.entry.Skip ) {
-            continue;
-          }
-
-          CSemaphoreReqTimedwait_SetPreConditionStates( ctx );
-          CSemaphoreReqTimedwait_Prepare( ctx );
-          CSemaphoreReqTimedwait_TestVariant( ctx );
-          CSemaphoreReqTimedwait_Cleanup( ctx );
+        if ( ctx->Map.entry.Skip ) {
+          continue;
         }
+
+        CSemaphoreReqTimedwait_SetPreConditionStates( ctx );
+        CSemaphoreReqTimedwait_Prepare( ctx );
+        CSemaphoreReqTimedwait_TestVariant( ctx );
+        CSemaphoreReqTimedwait_Cleanup( ctx );
       }
     }
   }

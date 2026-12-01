@@ -65,7 +65,7 @@ typedef enum {
 } CSemaphoreReqPost_Pre_Sem;
 
 typedef enum {
-  CSemaphoreReqPost_Post_Status_Error,
+  CSemaphoreReqPost_Post_Status_MinusOne,
   CSemaphoreReqPost_Post_Status_NA
 } CSemaphoreReqPost_Post_Status;
 
@@ -115,7 +115,7 @@ typedef struct {
   /**
    * @brief This member provides the storage for a semaphore.
    */
-  sem_t sem_storage;
+  sem_t sem_obj;
 
   /**
    * @brief This member contains a copy of the object referenced by the `sem`
@@ -124,8 +124,8 @@ typedef struct {
   sem_t sem_before;
 
   /**
-   * @brief This member is true, if the sem_storage member contains an
-   *   initialized semaphore.
+   * @brief This member is true, if the sem_obj member contains an initialized
+   *   semaphore.
    */
   bool sem_initialized;
 
@@ -190,12 +190,12 @@ static void CSemaphoreReqPost_Pre_Sem_Prepare(
 
     case CSemaphoreReqPost_Pre_Sem_Invalid: {
       /*
-       * While the counting semaphore referenced by the `sem` parameter is
-       * invalid.
+       * While the object referenced by the `sem` parameter is not an
+       * initialized counting semaphore.
        */
-      T_eq_int( sem_init( &ctx->sem_storage, 0, 1 ), 0 );
-      T_eq_int( sem_destroy( &ctx->sem_storage ), 0 );
-      ctx->sem = &ctx->sem_storage;
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
+      T_eq_int( sem_destroy( &ctx->sem_obj ), 0 );
+      ctx->sem = &ctx->sem_obj;
       ctx->sem_initialized = false;
       break;
     }
@@ -205,8 +205,8 @@ static void CSemaphoreReqPost_Pre_Sem_Prepare(
        * While the object referenced by the `sem` parameter is an initialized
        * counting semaphore.
        */
-      T_eq_int( sem_init( &ctx->sem_storage, 0, 1 ), 0 );
-      ctx->sem = &ctx->sem_storage;
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
+      ctx->sem = &ctx->sem_obj;
       ctx->sem_initialized = true;
 
       ctx->tq_sem_ctx.base.discipline = TQ_PRIORITY;
@@ -225,9 +225,9 @@ static void CSemaphoreReqPost_Post_Status_Check(
 )
 {
   switch ( state ) {
-    case CSemaphoreReqPost_Post_Status_Error: {
+    case CSemaphoreReqPost_Post_Status_MinusOne: {
       /*
-       * The return value of sem_post() shall be -1.
+       * The return value of sem_post() shall be minus one.
        */
       T_eq_int( ctx->status, -1 );
       break;
@@ -246,7 +246,7 @@ static void CSemaphoreReqPost_Post_Errno_Check(
   switch ( state ) {
     case CSemaphoreReqPost_Post_Errno_Inval: {
       /*
-       * The errno shall be equal to EINVAL.
+       * The value of errno shall be EINVAL.
        */
       T_eq_int( ctx->errno_value, EINVAL );
       break;
@@ -267,11 +267,7 @@ static void CSemaphoreReqPost_Post_Object_Check(
       /*
        * The object referenced by the `sem` parameter shall not be modified.
        */
-      T_eq_mem(
-        &ctx->sem_storage,
-        &ctx->sem_before,
-        sizeof( ctx->sem_before )
-      );
+      T_eq_mem( &ctx->sem_obj, &ctx->sem_before, sizeof( ctx->sem_before ) );
       break;
     }
 
@@ -347,7 +343,7 @@ static void CSemaphoreReqPost_Prepare( CSemaphoreReqPost_Context *ctx )
 
 static void CSemaphoreReqPost_Action( CSemaphoreReqPost_Context *ctx )
 {
-  memcpy( &ctx->sem_before, &ctx->sem_storage, sizeof( ctx->sem_before ) );
+  memcpy( &ctx->sem_before, &ctx->sem_obj, sizeof( ctx->sem_before ) );
   errno = -1;
   ctx->status = sem_post( ctx->sem );
   ctx->errno_value = errno;
@@ -356,7 +352,7 @@ static void CSemaphoreReqPost_Action( CSemaphoreReqPost_Context *ctx )
 static void CSemaphoreReqPost_Cleanup( CSemaphoreReqPost_Context *ctx )
 {
   if ( ctx->sem_initialized ) {
-    T_eq_int( sem_destroy( &ctx->sem_storage ), 0 );
+    T_eq_int( sem_destroy( &ctx->sem_obj ), 0 );
   }
 }
 
@@ -364,10 +360,10 @@ static void CSemaphoreReqPost_Cleanup( CSemaphoreReqPost_Context *ctx )
 
 static const CSemaphoreReqPost_Entry
 CSemaphoreReqPost_Entries[] = {
-  { 0, 0, CSemaphoreReqPost_Post_Status_Error,
+  { 0, 0, CSemaphoreReqPost_Post_Status_MinusOne,
     CSemaphoreReqPost_Post_Errno_Inval, CSemaphoreReqPost_Post_Object_NA,
     CSemaphoreReqPost_Post_Action_NA },
-  { 0, 0, CSemaphoreReqPost_Post_Status_Error,
+  { 0, 0, CSemaphoreReqPost_Post_Status_MinusOne,
     CSemaphoreReqPost_Post_Errno_Inval, CSemaphoreReqPost_Post_Object_Nop,
     CSemaphoreReqPost_Post_Action_NA },
   { 0, 0, CSemaphoreReqPost_Post_Status_NA, CSemaphoreReqPost_Post_Errno_NA,

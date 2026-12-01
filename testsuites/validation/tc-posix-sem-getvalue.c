@@ -41,6 +41,8 @@
 #include <semaphore.h>
 #include <string.h>
 
+#include "tx-support.h"
+
 #include <rtems/test.h>
 
 /**
@@ -54,21 +56,17 @@
  */
 
 typedef enum {
-  CSemaphoreReqGetvalue_Pre_Sem_Obj,
   CSemaphoreReqGetvalue_Pre_Sem_Null,
+  CSemaphoreReqGetvalue_Pre_Sem_Invalid,
+  CSemaphoreReqGetvalue_Pre_Sem_Init,
   CSemaphoreReqGetvalue_Pre_Sem_NA
 } CSemaphoreReqGetvalue_Pre_Sem;
 
 typedef enum {
-  CSemaphoreReqGetvalue_Pre_Initialized_Yes,
-  CSemaphoreReqGetvalue_Pre_Initialized_No,
-  CSemaphoreReqGetvalue_Pre_Initialized_NA
-} CSemaphoreReqGetvalue_Pre_Initialized;
-
-typedef enum {
   CSemaphoreReqGetvalue_Pre_Value_Zero,
-  CSemaphoreReqGetvalue_Pre_Value_One,
+  CSemaphoreReqGetvalue_Pre_Value_Between,
   CSemaphoreReqGetvalue_Pre_Value_Max,
+  CSemaphoreReqGetvalue_Pre_Value_Blocked,
   CSemaphoreReqGetvalue_Pre_Value_NA
 } CSemaphoreReqGetvalue_Pre_Value;
 
@@ -85,27 +83,25 @@ typedef enum {
 } CSemaphoreReqGetvalue_Post_Errno;
 
 typedef enum {
+  CSemaphoreReqGetvalue_Post_Sval_Value,
   CSemaphoreReqGetvalue_Post_Sval_Zero,
-  CSemaphoreReqGetvalue_Post_Sval_One,
-  CSemaphoreReqGetvalue_Post_Sval_Max,
   CSemaphoreReqGetvalue_Post_Sval_Nop,
   CSemaphoreReqGetvalue_Post_Sval_NA
 } CSemaphoreReqGetvalue_Post_Sval;
 
 typedef enum {
-  CSemaphoreReqGetvalue_Post_Sem_Nop,
-  CSemaphoreReqGetvalue_Post_Sem_NA
-} CSemaphoreReqGetvalue_Post_Sem;
+  CSemaphoreReqGetvalue_Post_Object_Nop,
+  CSemaphoreReqGetvalue_Post_Object_NA
+} CSemaphoreReqGetvalue_Post_Object;
 
 typedef struct {
   uint16_t Skip : 1;
   uint16_t Pre_Sem_NA : 1;
-  uint16_t Pre_Initialized_NA : 1;
   uint16_t Pre_Value_NA : 1;
   uint16_t Post_Status : 2;
   uint16_t Post_Errno : 2;
-  uint16_t Post_Sval : 3;
-  uint16_t Post_Sem : 1;
+  uint16_t Post_Sval : 2;
+  uint16_t Post_Object : 1;
 } CSemaphoreReqGetvalue_Entry;
 
 /**
@@ -118,13 +114,24 @@ typedef struct {
   sem_t *sem;
 
   /**
+   * @brief This member contains the value of the semaphore which the
+   *   pre-condition arranges.
+   */
+  unsigned int value;
+
+  /**
+   * @brief This member contains the identifier of the worker task.
+   */
+  rtems_id worker_id;
+
+  /**
    * @brief This member contains the return value of the sem_getvalue() call.
    */
   int status;
 
   /**
-   * @brief This member contains the return value of the errno after the
-   *   sem_getvalue() call.
+   * @brief This member contains the value of errno after the sem_getvalue()
+   *   call.
    */
   int errno_value;
 
@@ -149,12 +156,12 @@ typedef struct {
      * @brief This member defines the pre-condition indices for the next
      *   action.
      */
-    size_t pci[ 3 ];
+    size_t pci[ 2 ];
 
     /**
      * @brief This member defines the pre-condition states for the next action.
      */
-    size_t pcs[ 3 ];
+    size_t pcs[ 2 ];
 
     /**
      * @brief If this member is true, then the test action loop is executed.
@@ -182,17 +189,13 @@ typedef struct {
 static CSemaphoreReqGetvalue_Context CSemaphoreReqGetvalue_Instance;
 
 static const char *const CSemaphoreReqGetvalue_PreDesc_Sem[] =
-  { "Obj", "Null", "NA" };
-
-static const char *const CSemaphoreReqGetvalue_PreDesc_Initialized[] =
-  { "Yes", "No", "NA" };
+  { "Null", "Invalid", "Init", "NA" };
 
 static const char *const CSemaphoreReqGetvalue_PreDesc_Value[] =
-  { "Zero", "One", "Max", "NA" };
+  { "Zero", "Between", "Max", "Blocked", "NA" };
 
 static const char *const *const CSemaphoreReqGetvalue_PreDesc[] = {
   CSemaphoreReqGetvalue_PreDesc_Sem,
-  CSemaphoreReqGetvalue_PreDesc_Initialized,
   CSemaphoreReqGetvalue_PreDesc_Value,
   NULL
 };
@@ -214,6 +217,15 @@ static void ExpectReleasedLock( const Context *ctx, sem_t *expected )
   expected->_Semaphore._Queue._Lock = *lock;
 }
 
+static void WaitWorker( rtems_task_argument arg )
+{
+  Context *ctx;
+
+  ctx = (Context *) arg;
+  T_eq_int( sem_wait( &ctx->sem_obj ), 0 );
+  SuspendSelf();
+}
+
 #define ERRNO_POISON -1
 
 #define SVAL_POISON -1
@@ -224,15 +236,6 @@ static void CSemaphoreReqGetvalue_Pre_Sem_Prepare(
 )
 {
   switch ( state ) {
-    case CSemaphoreReqGetvalue_Pre_Sem_Obj: {
-      /*
-       * While the `sem` parameter references an object of type sem_t.
-       */
-      T_eq_int( sem_init( &ctx->sem_obj, 0, 0 ), 0 );
-      ctx->sem = &ctx->sem_obj;
-      break;
-    }
-
     case CSemaphoreReqGetvalue_Pre_Sem_Null: {
       /*
        * While the `sem` parameter is NULL.
@@ -241,36 +244,28 @@ static void CSemaphoreReqGetvalue_Pre_Sem_Prepare(
       break;
     }
 
-    case CSemaphoreReqGetvalue_Pre_Sem_NA:
-      break;
-  }
-}
-
-static void CSemaphoreReqGetvalue_Pre_Initialized_Prepare(
-  CSemaphoreReqGetvalue_Context        *ctx,
-  CSemaphoreReqGetvalue_Pre_Initialized state
-)
-{
-  switch ( state ) {
-    case CSemaphoreReqGetvalue_Pre_Initialized_Yes: {
-      /*
-       * While the object referenced by the `sem` parameter is an initialized
-       * counting semaphore.
-       */
-      /* The object was initialized by the arrangement of pre-condition Sem */
-      break;
-    }
-
-    case CSemaphoreReqGetvalue_Pre_Initialized_No: {
+    case CSemaphoreReqGetvalue_Pre_Sem_Invalid: {
       /*
        * While the object referenced by the `sem` parameter is not an
        * initialized counting semaphore.
        */
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 0 ), 0 );
       T_eq_int( sem_destroy( &ctx->sem_obj ), 0 );
+      ctx->sem = &ctx->sem_obj;
       break;
     }
 
-    case CSemaphoreReqGetvalue_Pre_Initialized_NA:
+    case CSemaphoreReqGetvalue_Pre_Sem_Init: {
+      /*
+       * While the object referenced by the `sem` parameter is an initialized
+       * counting semaphore.
+       */
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 0 ), 0 );
+      ctx->sem = &ctx->sem_obj;
+      break;
+    }
+
+    case CSemaphoreReqGetvalue_Pre_Sem_NA:
       break;
   }
 }
@@ -283,17 +278,21 @@ static void CSemaphoreReqGetvalue_Pre_Value_Prepare(
   switch ( state ) {
     case CSemaphoreReqGetvalue_Pre_Value_Zero: {
       /*
-       * While the value of the counting semaphore is zero.
+       * While the value of the counting semaphore is zero and no thread waits
+       * for the counting semaphore.
        */
-      ctx->sem_obj._Semaphore._count = 0;
+      ctx->value = 0;
+      ctx->sem_obj._Semaphore._count = ctx->value;
       break;
     }
 
-    case CSemaphoreReqGetvalue_Pre_Value_One: {
+    case CSemaphoreReqGetvalue_Pre_Value_Between: {
       /*
-       * While the value of the counting semaphore is one.
+       * While the value of the counting semaphore is greater than zero and
+       * less than SEM_VALUE_MAX.
        */
-      ctx->sem_obj._Semaphore._count = 1;
+      ctx->value = SEM_VALUE_MAX / 2;
+      ctx->sem_obj._Semaphore._count = ctx->value;
       break;
     }
 
@@ -301,7 +300,18 @@ static void CSemaphoreReqGetvalue_Pre_Value_Prepare(
       /*
        * While the value of the counting semaphore is SEM_VALUE_MAX.
        */
-      ctx->sem_obj._Semaphore._count = SEM_VALUE_MAX;
+      ctx->value = SEM_VALUE_MAX;
+      ctx->sem_obj._Semaphore._count = ctx->value;
+      break;
+    }
+
+    case CSemaphoreReqGetvalue_Pre_Value_Blocked: {
+      /*
+       * While a thread waits for the counting semaphore.
+       */
+      ctx->worker_id = CreateTask( "WORK", PRIO_HIGH );
+      StartTask( ctx->worker_id, WaitWorker, ctx );
+      T_not_null( ctx->sem_obj._Semaphore._Queue._heads );
       break;
     }
 
@@ -370,27 +380,21 @@ static void CSemaphoreReqGetvalue_Post_Sval_Check(
 )
 {
   switch ( state ) {
+    case CSemaphoreReqGetvalue_Post_Sval_Value: {
+      /*
+       * The value of the object referenced by the `sval` parameter shall be
+       * the value of the counting semaphore.
+       */
+      T_eq_int( ctx->sval_obj, (int) ctx->value );
+      break;
+    }
+
     case CSemaphoreReqGetvalue_Post_Sval_Zero: {
       /*
-       * The object referenced by the `sval` parameter shall be zero.
+       * The value of the object referenced by the `sval` parameter shall be
+       * zero.
        */
       T_eq_int( ctx->sval_obj, 0 );
-      break;
-    }
-
-    case CSemaphoreReqGetvalue_Post_Sval_One: {
-      /*
-       * The object referenced by the `sval` parameter shall be one.
-       */
-      T_eq_int( ctx->sval_obj, 1 );
-      break;
-    }
-
-    case CSemaphoreReqGetvalue_Post_Sval_Max: {
-      /*
-       * The object referenced by the `sval` parameter shall be SEM_VALUE_MAX.
-       */
-      T_eq_int( ctx->sval_obj, SEM_VALUE_MAX );
       break;
     }
 
@@ -407,13 +411,13 @@ static void CSemaphoreReqGetvalue_Post_Sval_Check(
   }
 }
 
-static void CSemaphoreReqGetvalue_Post_Sem_Check(
-  CSemaphoreReqGetvalue_Context *ctx,
-  CSemaphoreReqGetvalue_Post_Sem state
+static void CSemaphoreReqGetvalue_Post_Object_Check(
+  CSemaphoreReqGetvalue_Context    *ctx,
+  CSemaphoreReqGetvalue_Post_Object state
 )
 {
   switch ( state ) {
-    case CSemaphoreReqGetvalue_Post_Sem_Nop: {
+    case CSemaphoreReqGetvalue_Post_Object_Nop: {
       /*
        * The object referenced by the `sem` parameter shall not be modified.
        */
@@ -425,15 +429,44 @@ static void CSemaphoreReqGetvalue_Post_Sem_Check(
       break;
     }
 
-    case CSemaphoreReqGetvalue_Post_Sem_NA:
+    case CSemaphoreReqGetvalue_Post_Object_NA:
       break;
   }
+}
+
+static void CSemaphoreReqGetvalue_Setup( void )
+{
+  SetSelfPriority( PRIO_NORMAL );
+}
+
+static void CSemaphoreReqGetvalue_Setup_Wrap( void *arg )
+{
+  CSemaphoreReqGetvalue_Context *ctx;
+
+  ctx = arg;
+  ctx->Map.in_action_loop = false;
+  CSemaphoreReqGetvalue_Setup();
+}
+
+static void CSemaphoreReqGetvalue_Teardown( void )
+{
+  RestoreRunnerPriority();
+}
+
+static void CSemaphoreReqGetvalue_Teardown_Wrap( void *arg )
+{
+  CSemaphoreReqGetvalue_Context *ctx;
+
+  ctx = arg;
+  ctx->Map.in_action_loop = false;
+  CSemaphoreReqGetvalue_Teardown();
 }
 
 static void CSemaphoreReqGetvalue_Prepare( CSemaphoreReqGetvalue_Context *ctx )
 {
   memset( &ctx->sem_obj, 0, sizeof( ctx->sem_obj ) );
   ctx->sval_obj = SVAL_POISON;
+  ctx->worker_id = 0;
 }
 
 static void CSemaphoreReqGetvalue_Action( CSemaphoreReqGetvalue_Context *ctx )
@@ -446,6 +479,12 @@ static void CSemaphoreReqGetvalue_Action( CSemaphoreReqGetvalue_Context *ctx )
 
 static void CSemaphoreReqGetvalue_Cleanup( CSemaphoreReqGetvalue_Context *ctx )
 {
+  if ( ctx->worker_id != 0 ) {
+    T_eq_int( sem_post( &ctx->sem_obj ), 0 );
+    DeleteTask( ctx->worker_id );
+    ctx->worker_id = 0;
+  }
+
   if ( ctx->sem != NULL && ctx->sem_obj._flags != 0 ) {
     T_eq_int( sem_destroy( &ctx->sem_obj ), 0 );
   }
@@ -455,29 +494,27 @@ static void CSemaphoreReqGetvalue_Cleanup( CSemaphoreReqGetvalue_Context *ctx )
 
 static const CSemaphoreReqGetvalue_Entry
 CSemaphoreReqGetvalue_Entries[] = {
-  { 1, 0, 0, 0, CSemaphoreReqGetvalue_Post_Status_NA,
+  { 1, 0, 0, CSemaphoreReqGetvalue_Post_Status_NA,
     CSemaphoreReqGetvalue_Post_Errno_NA, CSemaphoreReqGetvalue_Post_Sval_NA,
-    CSemaphoreReqGetvalue_Post_Sem_NA },
-  { 0, 0, 0, 0, CSemaphoreReqGetvalue_Post_Status_MinusOne,
+    CSemaphoreReqGetvalue_Post_Object_NA },
+  { 0, 0, 0, CSemaphoreReqGetvalue_Post_Status_Ok,
+    CSemaphoreReqGetvalue_Post_Errno_Nop,
+    CSemaphoreReqGetvalue_Post_Sval_Value,
+    CSemaphoreReqGetvalue_Post_Object_Nop },
+  { 0, 0, 1, CSemaphoreReqGetvalue_Post_Status_MinusOne,
     CSemaphoreReqGetvalue_Post_Errno_Inval,
-    CSemaphoreReqGetvalue_Post_Sval_Nop, CSemaphoreReqGetvalue_Post_Sem_Nop },
-  { 0, 0, 0, 0, CSemaphoreReqGetvalue_Post_Status_Ok,
+    CSemaphoreReqGetvalue_Post_Sval_Nop, CSemaphoreReqGetvalue_Post_Object_NA },
+  { 0, 0, 1, CSemaphoreReqGetvalue_Post_Status_MinusOne,
+    CSemaphoreReqGetvalue_Post_Errno_Inval,
+    CSemaphoreReqGetvalue_Post_Sval_Nop, CSemaphoreReqGetvalue_Post_Object_Nop },
+  { 0, 0, 0, CSemaphoreReqGetvalue_Post_Status_Ok,
     CSemaphoreReqGetvalue_Post_Errno_Nop, CSemaphoreReqGetvalue_Post_Sval_Zero,
-    CSemaphoreReqGetvalue_Post_Sem_Nop },
-  { 0, 0, 0, 0, CSemaphoreReqGetvalue_Post_Status_Ok,
-    CSemaphoreReqGetvalue_Post_Errno_Nop, CSemaphoreReqGetvalue_Post_Sval_One,
-    CSemaphoreReqGetvalue_Post_Sem_Nop },
-  { 0, 0, 0, 0, CSemaphoreReqGetvalue_Post_Status_Ok,
-    CSemaphoreReqGetvalue_Post_Errno_Nop, CSemaphoreReqGetvalue_Post_Sval_Max,
-    CSemaphoreReqGetvalue_Post_Sem_Nop },
-  { 0, 0, 1, 1, CSemaphoreReqGetvalue_Post_Status_MinusOne,
-    CSemaphoreReqGetvalue_Post_Errno_Inval,
-    CSemaphoreReqGetvalue_Post_Sval_Nop, CSemaphoreReqGetvalue_Post_Sem_NA }
+    CSemaphoreReqGetvalue_Post_Object_Nop }
 };
 
 static const uint8_t
 CSemaphoreReqGetvalue_Map[] = {
-  2, 3, 4, 1, 1, 1, 5, 0, 0, 0, 0, 0
+  2, 0, 0, 0, 3, 0, 0, 0, 1, 1, 1, 4
 };
 
 /* clang-format on */
@@ -496,9 +533,9 @@ static size_t CSemaphoreReqGetvalue_Scope( void *arg, char *buf, size_t n )
 }
 
 static T_fixture CSemaphoreReqGetvalue_Fixture = {
-  .setup = NULL,
+  .setup = CSemaphoreReqGetvalue_Setup_Wrap,
   .stop = NULL,
-  .teardown = NULL,
+  .teardown = CSemaphoreReqGetvalue_Teardown_Wrap,
   .scope = CSemaphoreReqGetvalue_Scope,
   .initial_context = &CSemaphoreReqGetvalue_Instance
 };
@@ -520,16 +557,10 @@ static void CSemaphoreReqGetvalue_SetPreConditionStates(
 {
   ctx->Map.pcs[ 0 ] = ctx->Map.pci[ 0 ];
 
-  if ( ctx->Map.entry.Pre_Initialized_NA ) {
-    ctx->Map.pcs[ 1 ] = CSemaphoreReqGetvalue_Pre_Initialized_NA;
+  if ( ctx->Map.entry.Pre_Value_NA ) {
+    ctx->Map.pcs[ 1 ] = CSemaphoreReqGetvalue_Pre_Value_NA;
   } else {
     ctx->Map.pcs[ 1 ] = ctx->Map.pci[ 1 ];
-  }
-
-  if ( ctx->Map.entry.Pre_Value_NA ) {
-    ctx->Map.pcs[ 2 ] = CSemaphoreReqGetvalue_Pre_Value_NA;
-  } else {
-    ctx->Map.pcs[ 2 ] = ctx->Map.pci[ 2 ];
   }
 }
 
@@ -538,13 +569,12 @@ static void CSemaphoreReqGetvalue_TestVariant(
 )
 {
   CSemaphoreReqGetvalue_Pre_Sem_Prepare( ctx, ctx->Map.pcs[ 0 ] );
-  CSemaphoreReqGetvalue_Pre_Initialized_Prepare( ctx, ctx->Map.pcs[ 1 ] );
-  CSemaphoreReqGetvalue_Pre_Value_Prepare( ctx, ctx->Map.pcs[ 2 ] );
+  CSemaphoreReqGetvalue_Pre_Value_Prepare( ctx, ctx->Map.pcs[ 1 ] );
   CSemaphoreReqGetvalue_Action( ctx );
   CSemaphoreReqGetvalue_Post_Status_Check( ctx, ctx->Map.entry.Post_Status );
   CSemaphoreReqGetvalue_Post_Errno_Check( ctx, ctx->Map.entry.Post_Errno );
   CSemaphoreReqGetvalue_Post_Sval_Check( ctx, ctx->Map.entry.Post_Sval );
-  CSemaphoreReqGetvalue_Post_Sem_Check( ctx, ctx->Map.entry.Post_Sem );
+  CSemaphoreReqGetvalue_Post_Object_Check( ctx, ctx->Map.entry.Post_Object );
 }
 
 /**
@@ -559,31 +589,25 @@ T_TEST_CASE_FIXTURE( CSemaphoreReqGetvalue, &CSemaphoreReqGetvalue_Fixture )
   ctx->Map.index = 0;
 
   for (
-    ctx->Map.pci[ 0 ] = CSemaphoreReqGetvalue_Pre_Sem_Obj;
+    ctx->Map.pci[ 0 ] = CSemaphoreReqGetvalue_Pre_Sem_Null;
     ctx->Map.pci[ 0 ] < CSemaphoreReqGetvalue_Pre_Sem_NA;
     ++ctx->Map.pci[ 0 ]
   ) {
     for (
-      ctx->Map.pci[ 1 ] = CSemaphoreReqGetvalue_Pre_Initialized_Yes;
-      ctx->Map.pci[ 1 ] < CSemaphoreReqGetvalue_Pre_Initialized_NA;
+      ctx->Map.pci[ 1 ] = CSemaphoreReqGetvalue_Pre_Value_Zero;
+      ctx->Map.pci[ 1 ] < CSemaphoreReqGetvalue_Pre_Value_NA;
       ++ctx->Map.pci[ 1 ]
     ) {
-      for (
-        ctx->Map.pci[ 2 ] = CSemaphoreReqGetvalue_Pre_Value_Zero;
-        ctx->Map.pci[ 2 ] < CSemaphoreReqGetvalue_Pre_Value_NA;
-        ++ctx->Map.pci[ 2 ]
-      ) {
-        ctx->Map.entry = CSemaphoreReqGetvalue_PopEntry( ctx );
+      ctx->Map.entry = CSemaphoreReqGetvalue_PopEntry( ctx );
 
-        if ( ctx->Map.entry.Skip ) {
-          continue;
-        }
-
-        CSemaphoreReqGetvalue_SetPreConditionStates( ctx );
-        CSemaphoreReqGetvalue_Prepare( ctx );
-        CSemaphoreReqGetvalue_TestVariant( ctx );
-        CSemaphoreReqGetvalue_Cleanup( ctx );
+      if ( ctx->Map.entry.Skip ) {
+        continue;
       }
+
+      CSemaphoreReqGetvalue_SetPreConditionStates( ctx );
+      CSemaphoreReqGetvalue_Prepare( ctx );
+      CSemaphoreReqGetvalue_TestVariant( ctx );
+      CSemaphoreReqGetvalue_Cleanup( ctx );
     }
   }
 }

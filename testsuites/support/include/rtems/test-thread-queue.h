@@ -273,7 +273,14 @@ typedef enum {
   /**
    * @brief The enqueue waits with a timeout.
    */
-  TQ_WAIT_TIMED
+  TQ_WAIT_TIMED,
+
+  /**
+   * @brief The enqueue waits with a timeout at the time point of
+   *   CLOCK_REALTIME which the timeout_realtime member of the context
+   *   specifies.
+   */
+  TQ_WAIT_REALTIME
 } TQWait;
 
 /**
@@ -524,6 +531,12 @@ typedef struct TQContext {
    * TQInitialize() sets it to UINT32_MAX.
    */
   uint32_t timeout_ticks;
+
+  /**
+   * @brief This member specifies the time point of CLOCK_REALTIME for an
+   *   enqueue with TQ_WAIT_REALTIME.
+   */
+  struct timespec timeout_realtime;
 
   /**
    * @brief This member defines the enqueue variant.

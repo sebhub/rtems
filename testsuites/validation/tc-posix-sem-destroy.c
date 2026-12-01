@@ -81,7 +81,7 @@ typedef enum {
 
 typedef enum {
   CSemaphoreReqDestroy_Post_Status_Ok,
-  CSemaphoreReqDestroy_Post_Status_Error,
+  CSemaphoreReqDestroy_Post_Status_MinusOne,
   CSemaphoreReqDestroy_Post_Status_NA
 } CSemaphoreReqDestroy_Post_Status;
 
@@ -245,7 +245,7 @@ static void CSemaphoreReqDestroy_Pre_Sem_Prepare(
 
     case CSemaphoreReqDestroy_Pre_Sem_Null: {
       /*
-       * While the `sem` parameter is equal to NULL.
+       * While the `sem` parameter is NULL.
        */
       ctx->sem = NULL;
       break;
@@ -360,9 +360,9 @@ static void CSemaphoreReqDestroy_Post_Status_Check(
       break;
     }
 
-    case CSemaphoreReqDestroy_Post_Status_Error: {
+    case CSemaphoreReqDestroy_Post_Status_MinusOne: {
       /*
-       * The return value of sem_destroy() shall be -1.
+       * The return value of sem_destroy() shall be minus one.
        */
       T_eq_int( ctx->status, -1 );
       break;
@@ -381,7 +381,7 @@ static void CSemaphoreReqDestroy_Post_Errno_Check(
   switch ( state ) {
     case CSemaphoreReqDestroy_Post_Errno_Nop: {
       /*
-       * The errno shall not be changed by the directive call.
+       * The value of errno shall not be modified.
        */
       T_eq_int( ctx->errno_value, -1 );
       break;
@@ -389,7 +389,7 @@ static void CSemaphoreReqDestroy_Post_Errno_Check(
 
     case CSemaphoreReqDestroy_Post_Errno_Inval: {
       /*
-       * The errno shall be equal to EINVAL.
+       * The value of errno shall be EINVAL.
        */
       T_eq_int( ctx->errno_value, EINVAL );
       break;
@@ -397,7 +397,7 @@ static void CSemaphoreReqDestroy_Post_Errno_Check(
 
     case CSemaphoreReqDestroy_Post_Errno_Busy: {
       /*
-       * The errno shall be equal to EBUSY.
+       * The value of errno shall be EBUSY.
        */
       T_eq_int( ctx->errno_value, EBUSY );
       break;
@@ -416,8 +416,8 @@ static void CSemaphoreReqDestroy_Post_Object_Check(
   switch ( state ) {
     case CSemaphoreReqDestroy_Post_Object_Destroyed: {
       /*
-       * The counting semaphore referenced by the `sem` parameter shall no
-       * longer be an initialized counting semaphore.
+       * The object referenced by the `sem` parameter shall no longer be an
+       * initialized counting semaphore.
        */
       T_eq_ulong( ctx->sem->_flags, 0 );
       break;
@@ -496,16 +496,16 @@ static const CSemaphoreReqDestroy_Entry
 CSemaphoreReqDestroy_Entries[] = {
   { 1, 0, 0, 0, 0, CSemaphoreReqDestroy_Post_Status_NA,
     CSemaphoreReqDestroy_Post_Errno_NA, CSemaphoreReqDestroy_Post_Object_NA },
-  { 0, 0, 0, 0, 1, CSemaphoreReqDestroy_Post_Status_Error,
+  { 0, 0, 0, 0, 1, CSemaphoreReqDestroy_Post_Status_MinusOne,
     CSemaphoreReqDestroy_Post_Errno_Inval, CSemaphoreReqDestroy_Post_Object_Nop },
-  { 0, 0, 0, 0, 0, CSemaphoreReqDestroy_Post_Status_Error,
+  { 0, 0, 0, 0, 0, CSemaphoreReqDestroy_Post_Status_MinusOne,
     CSemaphoreReqDestroy_Post_Errno_Busy, CSemaphoreReqDestroy_Post_Object_Nop },
   { 0, 0, 0, 0, 0, CSemaphoreReqDestroy_Post_Status_Ok,
     CSemaphoreReqDestroy_Post_Errno_Nop,
     CSemaphoreReqDestroy_Post_Object_Destroyed },
-  { 0, 0, 0, 1, 1, CSemaphoreReqDestroy_Post_Status_Error,
+  { 0, 0, 0, 1, 1, CSemaphoreReqDestroy_Post_Status_MinusOne,
     CSemaphoreReqDestroy_Post_Errno_Inval, CSemaphoreReqDestroy_Post_Object_Nop },
-  { 0, 0, 1, 1, 1, CSemaphoreReqDestroy_Post_Status_Error,
+  { 0, 0, 1, 1, 1, CSemaphoreReqDestroy_Post_Status_MinusOne,
     CSemaphoreReqDestroy_Post_Errno_Inval, CSemaphoreReqDestroy_Post_Object_NA }
 };
 

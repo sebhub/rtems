@@ -875,6 +875,9 @@ Status_Control TQEnqueuePOSIXSem( TQContext *ctx, TQWait wait )
       abstime.tv_nsec = 0;
       eno = ( sem_timedwait( sem, &abstime ) == 0 ) ? 0 : errno;
       break;
+    case TQ_WAIT_REALTIME:
+      eno = ( sem_timedwait( sem, &ctx->timeout_realtime ) == 0 ) ? 0 : errno;
+      break;
     default:
       eno = ( sem_trywait( sem ) == 0 ) ? 0 : errno;
       break;

@@ -57,16 +57,11 @@
  */
 
 typedef enum {
-  CSemaphoreReqWait_Pre_Sem_Obj,
   CSemaphoreReqWait_Pre_Sem_Null,
+  CSemaphoreReqWait_Pre_Sem_Invalid,
+  CSemaphoreReqWait_Pre_Sem_Init,
   CSemaphoreReqWait_Pre_Sem_NA
 } CSemaphoreReqWait_Pre_Sem;
-
-typedef enum {
-  CSemaphoreReqWait_Pre_Initialized_Yes,
-  CSemaphoreReqWait_Pre_Initialized_No,
-  CSemaphoreReqWait_Pre_Initialized_NA
-} CSemaphoreReqWait_Pre_Initialized;
 
 typedef enum {
   CSemaphoreReqWait_Post_Status_MinusOne,
@@ -79,9 +74,9 @@ typedef enum {
 } CSemaphoreReqWait_Post_Errno;
 
 typedef enum {
-  CSemaphoreReqWait_Post_Sem_Nop,
-  CSemaphoreReqWait_Post_Sem_NA
-} CSemaphoreReqWait_Post_Sem;
+  CSemaphoreReqWait_Post_Object_Nop,
+  CSemaphoreReqWait_Post_Object_NA
+} CSemaphoreReqWait_Post_Object;
 
 typedef enum {
   CSemaphoreReqWait_Post_Action_SemSeizeWait,
@@ -91,10 +86,9 @@ typedef enum {
 typedef struct {
   uint8_t Skip : 1;
   uint8_t Pre_Sem_NA : 1;
-  uint8_t Pre_Initialized_NA : 1;
   uint8_t Post_Status : 1;
   uint8_t Post_Errno : 1;
-  uint8_t Post_Sem : 1;
+  uint8_t Post_Object : 1;
   uint8_t Post_Action : 1;
 } CSemaphoreReqWait_Entry;
 
@@ -136,15 +130,9 @@ typedef struct {
 
   struct {
     /**
-     * @brief This member defines the pre-condition indices for the next
-     *   action.
-     */
-    size_t pci[ 2 ];
-
-    /**
      * @brief This member defines the pre-condition states for the next action.
      */
-    size_t pcs[ 2 ];
+    size_t pcs[ 1 ];
 
     /**
      * @brief If this member is true, then the test action loop is executed.
@@ -172,14 +160,10 @@ typedef struct {
 static CSemaphoreReqWait_Context CSemaphoreReqWait_Instance;
 
 static const char *const CSemaphoreReqWait_PreDesc_Sem[] =
-  { "Obj", "Null", "NA" };
-
-static const char *const CSemaphoreReqWait_PreDesc_Initialized[] =
-  { "Yes", "No", "NA" };
+  { "Null", "Invalid", "Init", "NA" };
 
 static const char *const *const CSemaphoreReqWait_PreDesc[] = {
   CSemaphoreReqWait_PreDesc_Sem,
-  CSemaphoreReqWait_PreDesc_Initialized,
   NULL
 };
 
@@ -208,15 +192,6 @@ static void CSemaphoreReqWait_Pre_Sem_Prepare(
 )
 {
   switch ( state ) {
-    case CSemaphoreReqWait_Pre_Sem_Obj: {
-      /*
-       * While the `sem` parameter references an object of type sem_t.
-       */
-      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
-      ctx->sem = &ctx->sem_obj;
-      break;
-    }
-
     case CSemaphoreReqWait_Pre_Sem_Null: {
       /*
        * While the `sem` parameter is NULL.
@@ -225,36 +200,28 @@ static void CSemaphoreReqWait_Pre_Sem_Prepare(
       break;
     }
 
-    case CSemaphoreReqWait_Pre_Sem_NA:
-      break;
-  }
-}
-
-static void CSemaphoreReqWait_Pre_Initialized_Prepare(
-  CSemaphoreReqWait_Context        *ctx,
-  CSemaphoreReqWait_Pre_Initialized state
-)
-{
-  switch ( state ) {
-    case CSemaphoreReqWait_Pre_Initialized_Yes: {
-      /*
-       * While the object referenced by the `sem` parameter is an initialized
-       * counting semaphore with a value of one.
-       */
-      /* The object was initialized by the arrangement of pre-condition Sem */
-      break;
-    }
-
-    case CSemaphoreReqWait_Pre_Initialized_No: {
+    case CSemaphoreReqWait_Pre_Sem_Invalid: {
       /*
        * While the object referenced by the `sem` parameter is not an
        * initialized counting semaphore.
        */
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
       T_eq_int( sem_destroy( &ctx->sem_obj ), 0 );
+      ctx->sem = &ctx->sem_obj;
       break;
     }
 
-    case CSemaphoreReqWait_Pre_Initialized_NA:
+    case CSemaphoreReqWait_Pre_Sem_Init: {
+      /*
+       * While the object referenced by the `sem` parameter is an initialized
+       * counting semaphore.
+       */
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
+      ctx->sem = &ctx->sem_obj;
+      break;
+    }
+
+    case CSemaphoreReqWait_Pre_Sem_NA:
       break;
   }
 }
@@ -297,13 +264,13 @@ static void CSemaphoreReqWait_Post_Errno_Check(
   }
 }
 
-static void CSemaphoreReqWait_Post_Sem_Check(
-  CSemaphoreReqWait_Context *ctx,
-  CSemaphoreReqWait_Post_Sem state
+static void CSemaphoreReqWait_Post_Object_Check(
+  CSemaphoreReqWait_Context    *ctx,
+  CSemaphoreReqWait_Post_Object state
 )
 {
   switch ( state ) {
-    case CSemaphoreReqWait_Post_Sem_Nop: {
+    case CSemaphoreReqWait_Post_Object_Nop: {
       /*
        * The object referenced by the `sem` parameter shall not be modified.
        */
@@ -315,7 +282,7 @@ static void CSemaphoreReqWait_Post_Sem_Check(
       break;
     }
 
-    case CSemaphoreReqWait_Post_Sem_NA:
+    case CSemaphoreReqWait_Post_Object_NA:
       break;
   }
 }
@@ -412,21 +379,20 @@ static void CSemaphoreReqWait_Cleanup( CSemaphoreReqWait_Context *ctx )
 
 static const CSemaphoreReqWait_Entry
 CSemaphoreReqWait_Entries[] = {
-  { 0, 0, 0, CSemaphoreReqWait_Post_Status_NA, CSemaphoreReqWait_Post_Errno_NA,
-    CSemaphoreReqWait_Post_Sem_NA, CSemaphoreReqWait_Post_Action_SemSeizeWait },
-  { 0, 0, 0, CSemaphoreReqWait_Post_Status_MinusOne,
-    CSemaphoreReqWait_Post_Errno_Inval, CSemaphoreReqWait_Post_Sem_Nop,
+  { 0, 0, CSemaphoreReqWait_Post_Status_MinusOne,
+    CSemaphoreReqWait_Post_Errno_Inval, CSemaphoreReqWait_Post_Object_NA,
     CSemaphoreReqWait_Post_Action_NA },
-  { 0, 0, 1, CSemaphoreReqWait_Post_Status_MinusOne,
-    CSemaphoreReqWait_Post_Errno_Inval, CSemaphoreReqWait_Post_Sem_NA,
+  { 0, 0, CSemaphoreReqWait_Post_Status_MinusOne,
+    CSemaphoreReqWait_Post_Errno_Inval, CSemaphoreReqWait_Post_Object_Nop,
     CSemaphoreReqWait_Post_Action_NA },
-  { 1, 0, 0, CSemaphoreReqWait_Post_Status_NA, CSemaphoreReqWait_Post_Errno_NA,
-    CSemaphoreReqWait_Post_Sem_NA, CSemaphoreReqWait_Post_Action_NA }
+  { 0, 0, CSemaphoreReqWait_Post_Status_NA, CSemaphoreReqWait_Post_Errno_NA,
+    CSemaphoreReqWait_Post_Object_NA,
+    CSemaphoreReqWait_Post_Action_SemSeizeWait }
 };
 
 static const uint8_t
 CSemaphoreReqWait_Map[] = {
-  0, 1, 2, 3
+  0, 1, 2
 };
 
 /* clang-format on */
@@ -463,27 +429,13 @@ static inline CSemaphoreReqWait_Entry CSemaphoreReqWait_PopEntry(
   return CSemaphoreReqWait_Entries[ CSemaphoreReqWait_Map[ index ] ];
 }
 
-static void CSemaphoreReqWait_SetPreConditionStates(
-  CSemaphoreReqWait_Context *ctx
-)
-{
-  ctx->Map.pcs[ 0 ] = ctx->Map.pci[ 0 ];
-
-  if ( ctx->Map.entry.Pre_Initialized_NA ) {
-    ctx->Map.pcs[ 1 ] = CSemaphoreReqWait_Pre_Initialized_NA;
-  } else {
-    ctx->Map.pcs[ 1 ] = ctx->Map.pci[ 1 ];
-  }
-}
-
 static void CSemaphoreReqWait_TestVariant( CSemaphoreReqWait_Context *ctx )
 {
   CSemaphoreReqWait_Pre_Sem_Prepare( ctx, ctx->Map.pcs[ 0 ] );
-  CSemaphoreReqWait_Pre_Initialized_Prepare( ctx, ctx->Map.pcs[ 1 ] );
   CSemaphoreReqWait_Action( ctx );
   CSemaphoreReqWait_Post_Status_Check( ctx, ctx->Map.entry.Post_Status );
   CSemaphoreReqWait_Post_Errno_Check( ctx, ctx->Map.entry.Post_Errno );
-  CSemaphoreReqWait_Post_Sem_Check( ctx, ctx->Map.entry.Post_Sem );
+  CSemaphoreReqWait_Post_Object_Check( ctx, ctx->Map.entry.Post_Object );
   CSemaphoreReqWait_Post_Action_Check( ctx, ctx->Map.entry.Post_Action );
 }
 
@@ -499,26 +451,14 @@ T_TEST_CASE_FIXTURE( CSemaphoreReqWait, &CSemaphoreReqWait_Fixture )
   ctx->Map.index = 0;
 
   for (
-    ctx->Map.pci[ 0 ] = CSemaphoreReqWait_Pre_Sem_Obj;
-    ctx->Map.pci[ 0 ] < CSemaphoreReqWait_Pre_Sem_NA;
-    ++ctx->Map.pci[ 0 ]
+    ctx->Map.pcs[ 0 ] = CSemaphoreReqWait_Pre_Sem_Null;
+    ctx->Map.pcs[ 0 ] < CSemaphoreReqWait_Pre_Sem_NA;
+    ++ctx->Map.pcs[ 0 ]
   ) {
-    for (
-      ctx->Map.pci[ 1 ] = CSemaphoreReqWait_Pre_Initialized_Yes;
-      ctx->Map.pci[ 1 ] < CSemaphoreReqWait_Pre_Initialized_NA;
-      ++ctx->Map.pci[ 1 ]
-    ) {
-      ctx->Map.entry = CSemaphoreReqWait_PopEntry( ctx );
-
-      if ( ctx->Map.entry.Skip ) {
-        continue;
-      }
-
-      CSemaphoreReqWait_SetPreConditionStates( ctx );
-      CSemaphoreReqWait_Prepare( ctx );
-      CSemaphoreReqWait_TestVariant( ctx );
-      CSemaphoreReqWait_Cleanup( ctx );
-    }
+    ctx->Map.entry = CSemaphoreReqWait_PopEntry( ctx );
+    CSemaphoreReqWait_Prepare( ctx );
+    CSemaphoreReqWait_TestVariant( ctx );
+    CSemaphoreReqWait_Cleanup( ctx );
   }
 }
 

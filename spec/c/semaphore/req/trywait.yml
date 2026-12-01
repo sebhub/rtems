@@ -16,11 +16,12 @@ links:
 post-conditions:
 - name: Status
   states:
-  - name: Error
+  - name: MinusOne
     test-code: |
       T_eq_int( ctx->status, -1 );
     text: |
-      The ${/glossary/returnvalue:/term} of ${../if/trywait:/name} shall be -1.
+      The ${/glossary/returnvalue:/term} of ${../if/trywait:/name} shall be minus
+      one.
   test-epilogue: null
   test-prologue: null
 - name: Errno
@@ -29,14 +30,14 @@ post-conditions:
     test-code: |
       T_eq_int( ctx->errno_value, EINVAL );
     text: |
-      The ${/c/errno/if/errno:/name} shall be equal to ${/c/errno/if/einval:/name}.
+      The value of ${/c/errno/if/errno:/name} shall be ${/c/errno/if/einval:/name}.
   test-epilogue: null
   test-prologue: null
 - name: Object
   states:
   - name: Nop
     test-code: |
-      T_eq_mem( &ctx->sem_storage, &ctx->sem_before, sizeof( ctx->sem_before ) );
+      T_eq_mem( &ctx->sem_obj, &ctx->sem_before, sizeof( ctx->sem_before ) );
     text: |
       The object referenced by the ${../if/trywait:/params[0]/name} parameter shall
       not be modified.
@@ -51,9 +52,8 @@ post-conditions:
       ctx->tq_sem_ctx.base.wait = TQ_NO_WAIT;
       ${/score/sem/req/seize-try:/test-run}( &ctx->tq_sem_ctx );
     text: |
-      The calling thread shall attempt to seize the
-      ${/glossary/countingsemaphore:/term} referenced by the
-      ${../if/trywait:/params[0]/name} parameter as specified by
+      The calling thread shall try to seize the ${/glossary/countingsemaphore:/term}
+      referenced by the ${../if/trywait:/params[0]/name} parameter as specified by
       ${/score/sem/req/seize-try:/spec}.
   test-epilogue: null
   test-prologue: null
@@ -68,17 +68,17 @@ pre-conditions:
       While the ${../if/trywait:/params[0]/name} parameter is ${/c/if/null:/name}.
   - name: Invalid
     test-code: |
-      T_eq_int( sem_init( &ctx->sem_storage, 0, 1 ), 0 );
-      T_eq_int( sem_destroy( &ctx->sem_storage ), 0 );
-      ctx->sem = &ctx->sem_storage;
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
+      T_eq_int( sem_destroy( &ctx->sem_obj ), 0 );
+      ctx->sem = &ctx->sem_obj;
       ctx->sem_initialized = false;
     text: |
-      While the ${/glossary/countingsemaphore:/term} referenced by the
-      ${../if/trywait:/params[0]/name} parameter is invalid.
+      While the object referenced by the ${../if/trywait:/params[0]/name} parameter
+      is not an initialized ${/glossary/countingsemaphore:/term}.
   - name: Init
     test-code: |
-      T_eq_int( sem_init( &ctx->sem_storage, 0, 1 ), 0 );
-      ctx->sem = &ctx->sem_storage;
+      T_eq_int( sem_init( &ctx->sem_obj, 0, 1 ), 0 );
+      ctx->sem = &ctx->sem_obj;
       ctx->sem_initialized = true;
 
       ctx->tq_sem_ctx.base.discipline = TQ_PRIORITY;
@@ -107,14 +107,14 @@ rationale: |
 requirement-type: functional
 skip-reasons: {}
 test-action: |
-  memcpy( &ctx->sem_before, &ctx->sem_storage, sizeof( ctx->sem_before ) );
+  memcpy( &ctx->sem_before, &ctx->sem_obj, sizeof( ctx->sem_before ) );
   errno = -1;
   ctx->status = sem_trywait( ctx->sem );
   ctx->errno_value = errno;
 test-brief: null
 test-cleanup: |
   if ( ctx->sem_initialized ) {
-    T_eq_int( sem_destroy( &ctx->sem_storage ), 0 );
+    T_eq_int( sem_destroy( &ctx->sem_obj ), 0 );
   }
 test-context:
 - brief: |
@@ -133,15 +133,14 @@ test-context:
 - brief: |
     This member provides the storage for a semaphore.
   description: null
-  member: sem_t sem_storage
+  member: sem_t sem_obj
 - brief: |
     This member contains a copy of the object referenced by the
     ${../if/trywait:/params[0]/name} parameter before the call.
   description: null
   member: sem_t sem_before
 - brief: |
-    This member is true, if the sem_storage member contains an initialized
-    semaphore.
+    This member is true, if the sem_obj member contains an initialized semaphore.
   description: null
   member: bool sem_initialized
 - brief: |
@@ -195,7 +194,7 @@ transition-map:
           Sem:
           - 'Null'
           - Invalid
-      then: Error
+      then: MinusOne
     - else: N/A
     Errno:
     - if:
