@@ -38,7 +38,8 @@
 
 #include <errno.h>
 #include <limits.h>
-#include <stdbool.h>
+#include <rtems.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -51,28 +52,28 @@
  *
  * @brief Tests the action requirement of strtoull().
  *
+ * The pre-conditions append the parts of the string in the order of the
+ * dimensions. The state Value appends the digit one, the largest digit of the
+ * base, and the letter A for a base greater than ten. The states Max and
+ * AboveMax append the digits of the maximum value of the type `unsigned long
+ * long` in the base, so the test works for each size of the type. Each state
+ * records the expected end of the subject sequence.
+ *
  * @{
  */
 
 typedef enum {
-  CStdlibReqStrtoull_Pre_Base_Invalid,
   CStdlibReqStrtoull_Pre_Base_Zero,
-  CStdlibReqStrtoull_Pre_Base_Two,
-  CStdlibReqStrtoull_Pre_Base_Ten,
+  CStdlibReqStrtoull_Pre_Base_XNoDigit,
   CStdlibReqStrtoull_Pre_Base_Sixteen,
   CStdlibReqStrtoull_Pre_Base_XDigit,
+  CStdlibReqStrtoull_Pre_Base_Invalid,
   CStdlibReqStrtoull_Pre_Base_NA
 } CStdlibReqStrtoull_Pre_Base;
 
 typedef enum {
-  CStdlibReqStrtoull_Pre_EndPtr_Null,
-  CStdlibReqStrtoull_Pre_EndPtr_Ref,
-  CStdlibReqStrtoull_Pre_EndPtr_NA
-} CStdlibReqStrtoull_Pre_EndPtr;
-
-typedef enum {
   CStdlibReqStrtoull_Pre_Space_None,
-  CStdlibReqStrtoull_Pre_Space_Some,
+  CStdlibReqStrtoull_Pre_Space_Leading,
   CStdlibReqStrtoull_Pre_Space_NA
 } CStdlibReqStrtoull_Pre_Space;
 
@@ -86,67 +87,59 @@ typedef enum {
 typedef enum {
   CStdlibReqStrtoull_Pre_Prefix_None,
   CStdlibReqStrtoull_Pre_Prefix_Zero,
-  CStdlibReqStrtoull_Pre_Prefix_Hex,
+  CStdlibReqStrtoull_Pre_Prefix_HexLower,
   CStdlibReqStrtoull_Pre_Prefix_HexUpper,
-  CStdlibReqStrtoull_Pre_Prefix_HexNoDigit,
   CStdlibReqStrtoull_Pre_Prefix_NA
 } CStdlibReqStrtoull_Pre_Prefix;
 
 typedef enum {
-  CStdlibReqStrtoull_Pre_Value_None,
-  CStdlibReqStrtoull_Pre_Value_InRange,
-  CStdlibReqStrtoull_Pre_Value_AboveMax,
-  CStdlibReqStrtoull_Pre_Value_NA
-} CStdlibReqStrtoull_Pre_Value;
+  CStdlibReqStrtoull_Pre_Digits_None,
+  CStdlibReqStrtoull_Pre_Digits_Value,
+  CStdlibReqStrtoull_Pre_Digits_BelowMax,
+  CStdlibReqStrtoull_Pre_Digits_Max,
+  CStdlibReqStrtoull_Pre_Digits_AboveMax,
+  CStdlibReqStrtoull_Pre_Digits_NA
+} CStdlibReqStrtoull_Pre_Digits;
 
 typedef enum {
-  CStdlibReqStrtoull_Pre_Tail_None,
-  CStdlibReqStrtoull_Pre_Tail_Symbol,
-  CStdlibReqStrtoull_Pre_Tail_BeyondBase,
-  CStdlibReqStrtoull_Pre_Tail_HighBit,
-  CStdlibReqStrtoull_Pre_Tail_NA
-} CStdlibReqStrtoull_Pre_Tail;
+  CStdlibReqStrtoull_Pre_EndPtr_Null,
+  CStdlibReqStrtoull_Pre_EndPtr_Valid,
+  CStdlibReqStrtoull_Pre_EndPtr_NA
+} CStdlibReqStrtoull_Pre_EndPtr;
 
 typedef enum {
-  CStdlibReqStrtoull_Pre_Letters_Lower,
-  CStdlibReqStrtoull_Pre_Letters_Upper,
-  CStdlibReqStrtoull_Pre_Letters_NA
-} CStdlibReqStrtoull_Pre_Letters;
-
-typedef enum {
-  CStdlibReqStrtoull_Post_Result_Zero,
-  CStdlibReqStrtoull_Post_Result_Value,
+  CStdlibReqStrtoull_Post_Result_Converted,
   CStdlibReqStrtoull_Post_Result_Negated,
+  CStdlibReqStrtoull_Post_Result_Zero,
   CStdlibReqStrtoull_Post_Result_Max,
   CStdlibReqStrtoull_Post_Result_NA
 } CStdlibReqStrtoull_Post_Result;
 
 typedef enum {
-  CStdlibReqStrtoull_Post_End_Nptr,
-  CStdlibReqStrtoull_Post_End_Converted,
-  CStdlibReqStrtoull_Post_End_NA
-} CStdlibReqStrtoull_Post_End;
-
-typedef enum {
   CStdlibReqStrtoull_Post_Errno_Nop,
-  CStdlibReqStrtoull_Post_Errno_Inval,
-  CStdlibReqStrtoull_Post_Errno_Range,
+  CStdlibReqStrtoull_Post_Errno_ERANGE,
+  CStdlibReqStrtoull_Post_Errno_EINVAL,
   CStdlibReqStrtoull_Post_Errno_NA
 } CStdlibReqStrtoull_Post_Errno;
+
+typedef enum {
+  CStdlibReqStrtoull_Post_EndPtr_Subject,
+  CStdlibReqStrtoull_Post_EndPtr_Nptr,
+  CStdlibReqStrtoull_Post_EndPtr_Nop,
+  CStdlibReqStrtoull_Post_EndPtr_NA
+} CStdlibReqStrtoull_Post_EndPtr;
 
 typedef struct {
   uint16_t Skip : 1;
   uint16_t Pre_Base_NA : 1;
-  uint16_t Pre_EndPtr_NA : 1;
   uint16_t Pre_Space_NA : 1;
   uint16_t Pre_Sign_NA : 1;
   uint16_t Pre_Prefix_NA : 1;
-  uint16_t Pre_Value_NA : 1;
-  uint16_t Pre_Tail_NA : 1;
-  uint16_t Pre_Letters_NA : 1;
+  uint16_t Pre_Digits_NA : 1;
+  uint16_t Pre_EndPtr_NA : 1;
   uint16_t Post_Result : 3;
-  uint16_t Post_End : 2;
   uint16_t Post_Errno : 2;
+  uint16_t Post_EndPtr : 2;
 } CStdlibReqStrtoull_Entry;
 
 /**
@@ -154,14 +147,14 @@ typedef struct {
  */
 typedef struct {
   /**
-   * @brief This member specifies the `nptr` parameter value.
+   * @brief This member contains the string to convert.
    */
-  const char *nptr;
+  char buf[ 3 * sizeof( unsigned long long ) * CHAR_BIT ];
 
   /**
-   * @brief This member specifies the `endptr` parameter value.
+   * @brief This member contains the length of the string.
    */
-  char **endptr;
+  size_t len;
 
   /**
    * @brief This member specifies the `base` parameter value.
@@ -169,95 +162,71 @@ typedef struct {
   int base;
 
   /**
-   * @brief This member contains the return value.
+   * @brief This member contains the base of the digits of the subject
+   *   sequence.
    */
-  unsigned long long retval;
+  int radix;
 
   /**
-   * @brief This member contains the object which the `endptr` parameter
-   *   references, if it is not null.
+   * @brief If this member is true, then the string has a minus sign.
    */
-  char *end;
+  bool negative;
 
   /**
-   * @brief This member is true, if the string starts with white-space
-   *   characters.
+   * @brief This member contains the index of the `x` or `X` of the prefix, or
+   *   `SIZE_MAX` if the string has no such prefix.
    */
-  bool space;
+  size_t x_index;
 
   /**
-   * @brief This member contains the sign character of the string, or zero, if
-   *   the string has no sign.
+   * @brief If this member is true, then the `x` or `X` of the prefix is a
+   *   digit.
    */
-  char sign;
+  bool x_digit;
 
   /**
-   * @brief This member specifies the kind of the prefix of the string.
+   * @brief This member specifies the `endptr` parameter value.
    */
-  int prefix;
+  char **endptr;
 
   /**
-   * @brief This member specifies the kind of the value which the digits of the
-   *   string express.
+   * @brief This member provides the object referenced by the `endptr`
+   *   parameter.
    */
-  int value;
+  char *end_obj;
 
   /**
-   * @brief This member specifies the kind of the characters after the digits
-   *   of the string.
+   * @brief This member contains the return value of the call.
    */
-  int tail;
+  unsigned long long result;
 
   /**
-   * @brief This member is true, if the letters among the digits are upper
-   *   case.
-   */
-  bool upper;
-
-  /**
-   * @brief This member contains the character of the tail with the most
-   *   significant bit set.
-   */
-  char high_bit;
-
-  /**
-   * @brief This member contains the value which the digits of the string
-   *   express.
-   */
-  unsigned long long expected;
-
-  /**
-   * @brief This member contains the address of the first character after the
-   *   converted characters.
-   */
-  const char *expected_end;
-
-  /**
-   * @brief This member provides the storage of the string.
-   */
-  char buffer[ 80 ];
-
-  /**
-   * @brief This member contains the value of errno after the strtoull() call.
+   * @brief This member contains the value of errno after the call.
    */
   int errno_value;
 
   /**
-   * @brief This member contains the value of errno before the test case.
+   * @brief This member contains the expected return value for the state
+   *   Converted.
    */
-  int saved_errno;
+  unsigned long long expected;
+
+  /**
+   * @brief This member contains the expected end of the subject sequence.
+   */
+  const char *expected_end;
 
   struct {
     /**
      * @brief This member defines the pre-condition indices for the next
      *   action.
      */
-    size_t pci[ 8 ];
+    size_t pci[ 6 ];
 
     /**
      * @brief This member defines the pre-condition states for the next action.
      */
-    size_t pcs[ 8 ];
+    size_t pcs[ 6 ];
 
     /**
      * @brief This member defines the representative index for the next action.
@@ -273,7 +242,7 @@ typedef struct {
     /**
      * @brief This member records the representatives which ran.
      */
-    bool rep_ran[ 44 ];
+    bool rep_ran[ 38 ];
 
     /**
      * @brief If this member is true, then the test action loop is executed.
@@ -301,60 +270,68 @@ typedef struct {
 static CStdlibReqStrtoull_Context CStdlibReqStrtoull_Instance;
 
 static const char *const CStdlibReqStrtoull_PreDesc_Base[] = {
+  "Zero",
+  "XNoDigitTwo",
+  "XNoDigitTen",
+  "XNoDigitFifteen",
+  "XNoDigitSeventeen",
+  "XNoDigitThirtyThree",
+  "Sixteen",
+  "XDigitThirtyFour",
+  "XDigitThirtySix",
   "InvalidMin",
   "InvalidMinusOne",
   "InvalidOne",
   "InvalidThirtySeven",
   "InvalidMax",
-  "Zero",
-  "Two",
-  "Ten",
-  "Sixteen",
-  "XDigitThirtyFour",
-  "XDigitThirtySix",
   "NA"
 };
 
-static const char *const CStdlibReqStrtoull_PreDesc_EndPtr[] =
-  { "Null", "Ref", "NA" };
-
 static const char *const CStdlibReqStrtoull_PreDesc_Space[] =
-  { "None", "Some", "NA" };
+  { "None", "Leading", "NA" };
 
 static const char *const CStdlibReqStrtoull_PreDesc_Sign[] =
   { "None", "Plus", "Minus", "NA" };
 
 static const char *const CStdlibReqStrtoull_PreDesc_Prefix[] =
-  { "None", "Zero", "Hex", "HexUpper", "HexNoDigit", "NA" };
+  { "None", "Zero", "HexLower", "HexUpper", "NA" };
 
-static const char *const CStdlibReqStrtoull_PreDesc_Value[] = {
-  "None",
-  "InRangeZero",
-  "InRangeOne",
-  "InRangeBelow",
-  "InRangeMax",
-  "AboveMaxLastDigit",
-  "AboveMaxMoreDigits",
+static const char *const CStdlibReqStrtoull_PreDesc_Digits[] = {
+  "NoneSymbol",
+  "NoneHighBit",
+  "Value",
+  "BelowMax",
+  "Max",
+  "AboveMaxPlusOne",
+  "AboveMaxTwoMoreDigits",
   "NA"
 };
 
-static const char *const CStdlibReqStrtoull_PreDesc_Tail[] =
-  { "None", "Symbol", "BeyondBase", "HighBit", "NA" };
-
-static const char *const CStdlibReqStrtoull_PreDesc_Letters[] =
-  { "Lower", "Upper", "NA" };
+static const char *const CStdlibReqStrtoull_PreDesc_EndPtr[] =
+  { "Null", "Valid", "NA" };
 
 static const char *const *const CStdlibReqStrtoull_PreDesc[] = {
   CStdlibReqStrtoull_PreDesc_Base,
-  CStdlibReqStrtoull_PreDesc_EndPtr,
   CStdlibReqStrtoull_PreDesc_Space,
   CStdlibReqStrtoull_PreDesc_Sign,
   CStdlibReqStrtoull_PreDesc_Prefix,
-  CStdlibReqStrtoull_PreDesc_Value,
-  CStdlibReqStrtoull_PreDesc_Tail,
-  CStdlibReqStrtoull_PreDesc_Letters,
+  CStdlibReqStrtoull_PreDesc_Digits,
+  CStdlibReqStrtoull_PreDesc_EndPtr,
   NULL
 };
+
+typedef enum {
+  CStdlibReqStrtoull_Pre_Base_XNoDigit_Two,
+  CStdlibReqStrtoull_Pre_Base_XNoDigit_Ten,
+  CStdlibReqStrtoull_Pre_Base_XNoDigit_Fifteen,
+  CStdlibReqStrtoull_Pre_Base_XNoDigit_Seventeen,
+  CStdlibReqStrtoull_Pre_Base_XNoDigit_ThirtyThree
+} CStdlibReqStrtoull_Pre_Base_XNoDigit_Rep;
+
+typedef enum {
+  CStdlibReqStrtoull_Pre_Base_XDigit_ThirtyFour,
+  CStdlibReqStrtoull_Pre_Base_XDigit_ThirtySix
+} CStdlibReqStrtoull_Pre_Base_XDigit_Rep;
 
 typedef enum {
   CStdlibReqStrtoull_Pre_Base_Invalid_Min,
@@ -365,26 +342,17 @@ typedef enum {
 } CStdlibReqStrtoull_Pre_Base_Invalid_Rep;
 
 typedef enum {
-  CStdlibReqStrtoull_Pre_Base_XDigit_ThirtyFour,
-  CStdlibReqStrtoull_Pre_Base_XDigit_ThirtySix
-} CStdlibReqStrtoull_Pre_Base_XDigit_Rep;
+  CStdlibReqStrtoull_Pre_Digits_None_Symbol,
+  CStdlibReqStrtoull_Pre_Digits_None_HighBit
+} CStdlibReqStrtoull_Pre_Digits_None_Rep;
 
 typedef enum {
-  CStdlibReqStrtoull_Pre_Value_InRange_Zero,
-  CStdlibReqStrtoull_Pre_Value_InRange_One,
-  CStdlibReqStrtoull_Pre_Value_InRange_Below,
-  CStdlibReqStrtoull_Pre_Value_InRange_Max
-} CStdlibReqStrtoull_Pre_Value_InRange_Rep;
-
-typedef enum {
-  CStdlibReqStrtoull_Pre_Value_AboveMax_LastDigit,
-  CStdlibReqStrtoull_Pre_Value_AboveMax_MoreDigits
-} CStdlibReqStrtoull_Pre_Value_AboveMax_Rep;
+  CStdlibReqStrtoull_Pre_Digits_AboveMax_PlusOne,
+  CStdlibReqStrtoull_Pre_Digits_AboveMax_TwoMoreDigits
+} CStdlibReqStrtoull_Pre_Digits_AboveMax_Rep;
 
 static const uint8_t CStdlibReqStrtoull_PreRepOffset_Base[] =
-  { 0, 5, 6, 7, 8, 9, 11, 12 };
-
-static const uint8_t CStdlibReqStrtoull_PreRepOffset_EndPtr[] = { 0, 1, 2, 3 };
+  { 0, 1, 6, 7, 9, 14, 15 };
 
 static const uint8_t CStdlibReqStrtoull_PreRepOffset_Space[] = { 0, 1, 2, 3 };
 
@@ -392,26 +360,20 @@ static const uint8_t CStdlibReqStrtoull_PreRepOffset_Sign[] =
   { 0, 1, 2, 3, 4 };
 
 static const uint8_t CStdlibReqStrtoull_PreRepOffset_Prefix[] =
-  { 0, 1, 2, 3, 4, 5, 6 };
-
-static const uint8_t CStdlibReqStrtoull_PreRepOffset_Value[] =
-  { 0, 1, 5, 7, 8 };
-
-static const uint8_t CStdlibReqStrtoull_PreRepOffset_Tail[] =
   { 0, 1, 2, 3, 4, 5 };
 
-static const uint8_t CStdlibReqStrtoull_PreRepOffset_Letters[] =
-  { 0, 1, 2, 3 };
+static const uint8_t CStdlibReqStrtoull_PreRepOffset_Digits[] =
+  { 0, 2, 3, 4, 5, 7, 8 };
+
+static const uint8_t CStdlibReqStrtoull_PreRepOffset_EndPtr[] = { 0, 1, 2, 3 };
 
 static const uint8_t *const CStdlibReqStrtoull_PreRepOffset[] = {
   CStdlibReqStrtoull_PreRepOffset_Base,
-  CStdlibReqStrtoull_PreRepOffset_EndPtr,
   CStdlibReqStrtoull_PreRepOffset_Space,
   CStdlibReqStrtoull_PreRepOffset_Sign,
   CStdlibReqStrtoull_PreRepOffset_Prefix,
-  CStdlibReqStrtoull_PreRepOffset_Value,
-  CStdlibReqStrtoull_PreRepOffset_Tail,
-  CStdlibReqStrtoull_PreRepOffset_Letters
+  CStdlibReqStrtoull_PreRepOffset_Digits,
+  CStdlibReqStrtoull_PreRepOffset_EndPtr
 };
 
 static size_t CStdlibReqStrtoull_GetRepresentativeCountOf(
@@ -453,7 +415,7 @@ static size_t CStdlibReqStrtoull_GetRepresentativeCount(
 
   count = 1;
 
-  for ( i = 0; i < 8; ++i ) {
+  for ( i = 0; i < 6; ++i ) {
     size_t count_of_condition;
 
     count_of_condition = CStdlibReqStrtoull_GetRepresentativeCountOf( ctx, i );
@@ -466,13 +428,13 @@ static size_t CStdlibReqStrtoull_GetRepresentativeCount(
   return count;
 }
 
-static CStdlibReqStrtoull_Pre_Base_Invalid_Rep
-CStdlibReqStrtoull_Pre_Base_Invalid_GetRepresentative(
+static CStdlibReqStrtoull_Pre_Base_XNoDigit_Rep
+CStdlibReqStrtoull_Pre_Base_XNoDigit_GetRepresentative(
   const CStdlibReqStrtoull_Context *ctx
 )
 {
   return (
-    CStdlibReqStrtoull_Pre_Base_Invalid_Rep
+    CStdlibReqStrtoull_Pre_Base_XNoDigit_Rep
   ) CStdlibReqStrtoull_GetRepresentative( ctx, 0 );
 }
 
@@ -486,31 +448,40 @@ CStdlibReqStrtoull_Pre_Base_XDigit_GetRepresentative(
   ) CStdlibReqStrtoull_GetRepresentative( ctx, 0 );
 }
 
-static CStdlibReqStrtoull_Pre_Value_InRange_Rep
-CStdlibReqStrtoull_Pre_Value_InRange_GetRepresentative(
+static CStdlibReqStrtoull_Pre_Base_Invalid_Rep
+CStdlibReqStrtoull_Pre_Base_Invalid_GetRepresentative(
   const CStdlibReqStrtoull_Context *ctx
 )
 {
   return (
-    CStdlibReqStrtoull_Pre_Value_InRange_Rep
-  ) CStdlibReqStrtoull_GetRepresentative( ctx, 5 );
+    CStdlibReqStrtoull_Pre_Base_Invalid_Rep
+  ) CStdlibReqStrtoull_GetRepresentative( ctx, 0 );
 }
 
-static CStdlibReqStrtoull_Pre_Value_AboveMax_Rep
-CStdlibReqStrtoull_Pre_Value_AboveMax_GetRepresentative(
+static CStdlibReqStrtoull_Pre_Digits_None_Rep
+CStdlibReqStrtoull_Pre_Digits_None_GetRepresentative(
   const CStdlibReqStrtoull_Context *ctx
 )
 {
   return (
-    CStdlibReqStrtoull_Pre_Value_AboveMax_Rep
-  ) CStdlibReqStrtoull_GetRepresentative( ctx, 5 );
+    CStdlibReqStrtoull_Pre_Digits_None_Rep
+  ) CStdlibReqStrtoull_GetRepresentative( ctx, 4 );
+}
+
+static CStdlibReqStrtoull_Pre_Digits_AboveMax_Rep
+CStdlibReqStrtoull_Pre_Digits_AboveMax_GetRepresentative(
+  const CStdlibReqStrtoull_Context *ctx
+)
+{
+  return (
+    CStdlibReqStrtoull_Pre_Digits_AboveMax_Rep
+  ) CStdlibReqStrtoull_GetRepresentative( ctx, 4 );
 }
 
 static const uint8_t CStdlibReqStrtoull_PreRepBase[] =
-  { 0, 12, 15, 18, 22, 28, 36, 41 };
+  { 0, 15, 18, 22, 27, 35 };
 
-static const uint8_t CStdlibReqStrtoull_PreRepStates[] =
-  { 6, 2, 2, 3, 5, 3, 4, 2 };
+static const uint8_t CStdlibReqStrtoull_PreRepStates[] = { 5, 2, 3, 4, 5, 2 };
 
 static void CStdlibReqStrtoull_ResetRepresentatives(
   CStdlibReqStrtoull_Context *ctx
@@ -518,7 +489,7 @@ static void CStdlibReqStrtoull_ResetRepresentatives(
 {
   size_t i;
 
-  for ( i = 0; i < 44; ++i ) {
+  for ( i = 0; i < 38; ++i ) {
     ctx->Map.rep_ran[ i ] = false;
   }
 }
@@ -533,7 +504,7 @@ static void CStdlibReqStrtoull_MarkRepresentatives(
     return;
   }
 
-  for ( i = 0; i < 8; ++i ) {
+  for ( i = 0; i < 6; ++i ) {
     size_t rep;
 
     rep = CStdlibReqStrtoull_PreRepBase[ i ] +
@@ -549,7 +520,7 @@ static void CStdlibReqStrtoull_CheckRepresentatives(
 {
   size_t i;
 
-  for ( i = 0; i < 8; ++i ) {
+  for ( i = 0; i < 6; ++i ) {
     const uint8_t *offsets;
     const bool    *ran;
     size_t         state;
@@ -582,228 +553,181 @@ static void CStdlibReqStrtoull_CheckRepresentatives(
 
 typedef CStdlibReqStrtoull_Context Context;
 
-enum {
-  PREFIX_NONE,
-  PREFIX_ZERO,
-  PREFIX_HEX,
-  PREFIX_HEX_UPPER,
-  PREFIX_HEX_NO_DIGIT
-};
+static const char digit_chars[] = "0123456789abcdefghijklmnopqrstuvwxyz";
 
-enum {
-  VALUE_NONE,
-  VALUE_ZERO,
-  VALUE_ONE,
-  VALUE_BELOW,
-  VALUE_MAX,
-  VALUE_ABOVE,
-  VALUE_ABOVE_MORE
-};
-
-enum { TAIL_NONE, TAIL_SYMBOL, TAIL_BEYOND_BASE, TAIL_HIGH_BIT };
-
-#define VALUE_BELOW_MAX 0x1a2b3c4d5eULL
-
-static char DigitChar( unsigned int digit, bool upper )
+static void Append( Context *ctx, const char *s )
 {
-  if ( digit < 10 ) {
-    return (char) ( '0' + digit );
-  }
-
-  return (char) ( ( upper ? 'A' : 'a' ) + ( digit - 10 ) );
-}
-
-static unsigned int DigitValue( char c )
-{
-  if ( c >= '0' && c <= '9' ) {
-    return (unsigned int) ( c - '0' );
-  }
-
-  if ( c >= 'A' && c <= 'Z' ) {
-    return (unsigned int) ( c - 'A' ) + 10;
-  }
-
-  return (unsigned int) ( c - 'a' ) + 10;
-}
-
-static char *AppendDigits(
-  char              *p,
-  unsigned long long value,
-  unsigned int       base,
-  bool               upper
-)
-{
-  char   digits[ 65 ];
   size_t n;
 
-  n = 0;
+  n = strlen( s );
+  T_quiet_lt_sz( ctx->len + n, sizeof( ctx->buf ) );
+  memcpy( &ctx->buf[ ctx->len ], s, n + 1 );
+  ctx->len += n;
+}
+
+static void SetHex( Context *ctx )
+{
+  ctx->x_index = ctx->len - 1;
+
+  if ( ctx->base == 0 || ctx->base == 16 ) {
+    ctx->radix = 16;
+  } else {
+    ctx->radix = ctx->base;
+    ctx->x_digit = ctx->radix > 33;
+  }
+}
+
+static bool StopsAtX( const Context *ctx )
+{
+  return ctx->x_index != SIZE_MAX && ctx->radix != 16 && !ctx->x_digit;
+}
+
+static void AppendNone( Context *ctx, const char *stop )
+{
+  if ( ctx->x_index != SIZE_MAX && !ctx->x_digit ) {
+    /* The subject sequence is the digit zero before the x or X */
+    ctx->expected_end = &ctx->buf[ ctx->x_index ];
+  } else {
+    ctx->expected_end = &ctx->buf[ ctx->len ];
+  }
+
+  ctx->expected = ctx->x_digit ? 33 : 0;
+  Append( ctx, stop );
+}
+
+static int DigitValue( char c )
+{
+  const char *d;
+
+  if ( c >= 'A' && c <= 'Z' ) {
+    c = (char) ( c - 'A' + 'a' );
+  }
+
+  d = strchr( digit_chars, c );
+  T_quiet_not_null( d );
+
+  return (int) ( d - digit_chars );
+}
+
+/*
+ * The digits use each kind of digit which the base permits: the digit one,
+ * the largest digit of the base, and the uppercase letter A if the base is
+ * greater than ten.  The stop character is the digit character with the value
+ * of the base, or a character above the lowercase letters for the base 36.
+ * It is no digit of the base.
+ */
+static void AppendValue( Context *ctx )
+{
+  char               digits[ 4 ];
+  char               stop[ 2 ];
+  unsigned long long value;
+  size_t             i;
+
+  digits[ 0 ] = '1';
+  digits[ 1 ] = digit_chars[ ctx->radix - 1 ];
+
+  if ( ctx->radix > 10 ) {
+    digits[ 2 ] = 'A';
+    digits[ 3 ] = '\0';
+  } else {
+    digits[ 2 ] = '\0';
+  }
+
+  if ( ctx->radix < 36 ) {
+    stop[ 0 ] = digit_chars[ ctx->radix ];
+  } else {
+    stop[ 0 ] = '~';
+  }
+
+  stop[ 1 ] = '\0';
+
+  /* If the x or X is a digit, then the digits follow the value 33 */
+  value = ctx->x_digit ? 33 : 0;
+
+  for ( i = 0; digits[ i ] != '\0'; ++i ) {
+    value = value * (unsigned long long) ctx->radix +
+            (unsigned long long) DigitValue( digits[ i ] );
+  }
+
+  Append( ctx, digits );
+
+  if ( StopsAtX( ctx ) ) {
+    ctx->expected_end = &ctx->buf[ ctx->x_index ];
+  } else {
+    ctx->expected_end = &ctx->buf[ ctx->len ];
+    ctx->expected = value;
+  }
+
+  Append( ctx, stop );
+}
+
+static void IncrementDigits( Context *ctx, size_t begin )
+{
+  size_t i;
+
+  i = ctx->len;
+
+  while ( i > begin ) {
+    const char *d;
+
+    --i;
+    d = strchr( digit_chars, ctx->buf[ i ] );
+    T_quiet_not_null( d );
+
+    if ( d[ 1 ] != '\0' && d - digit_chars + 1 < ctx->radix ) {
+      ctx->buf[ i ] = d[ 1 ];
+      return;
+    }
+
+    ctx->buf[ i ] = '0';
+  }
+
+  T_quiet_lt_sz( ctx->len + 1, sizeof( ctx->buf ) );
+  memmove( &ctx->buf[ begin + 1 ], &ctx->buf[ begin ], ctx->len - begin + 1 );
+  ctx->buf[ begin ] = '1';
+  ++ctx->len;
+}
+
+static void AppendLimit( Context *ctx, int delta, const char *more )
+{
+  char               digits[ sizeof( unsigned long long ) * CHAR_BIT + 1 ];
+  unsigned long long limit;
+  size_t             begin;
+  size_t             i;
+
+  limit = ULLONG_MAX;
+
+  if ( delta < 0 ) {
+    --limit;
+  }
+
+  ctx->expected = limit;
+
+  i = sizeof( digits ) - 1;
+  digits[ i ] = '\0';
 
   do {
-    digits[ n ] = DigitChar( (unsigned int) ( value % base ), upper );
-    ++n;
-    value /= base;
-  } while ( value != 0 );
+    --i;
+    digits[ i ] = digit_chars[ limit % (unsigned long long) ctx->radix ];
+    limit /= (unsigned long long) ctx->radix;
+  } while ( limit != 0 );
 
-  while ( n > 0 ) {
-    --n;
-    *p = digits[ n ];
-    ++p;
+  begin = ctx->len;
+  Append( ctx, &digits[ i ] );
+
+  if ( delta > 0 ) {
+    IncrementDigits( ctx, begin );
   }
 
-  return p;
-}
+  Append( ctx, more );
 
-static unsigned int GetConversionBase( const Context *ctx )
-{
-  if ( ctx->base >= 2 && ctx->base <= 36 ) {
-    return (unsigned int) ctx->base;
+  if ( StopsAtX( ctx ) ) {
+    ctx->expected_end = &ctx->buf[ ctx->x_index ];
+  } else {
+    ctx->expected_end = &ctx->buf[ ctx->len ];
   }
 
-  if ( ctx->base == 0 ) {
-    if ( ctx->prefix == PREFIX_HEX || ctx->prefix == PREFIX_HEX_UPPER ) {
-      return 16;
-    }
-
-    if ( ctx->prefix == PREFIX_ZERO ) {
-      return 8;
-    }
-  }
-
-  return 10;
-}
-
-static void Build( Context *ctx )
-{
-  char              *p;
-  char              *sign_end;
-  unsigned int       base;
-  unsigned long long value;
-
-  base = GetConversionBase( ctx );
-  p = ctx->buffer;
-  ctx->expected = 0;
-  ctx->expected_end = ctx->buffer;
-
-  if ( ctx->space ) {
-    memcpy( p, " \t\n\v\f\r", 6 );
-    p += 6;
-  }
-
-  if ( ctx->sign != '\0' ) {
-    *p = ctx->sign;
-    ++p;
-  }
-
-  sign_end = p;
-
-  switch ( ctx->prefix ) {
-    case PREFIX_ZERO:
-      *p = '0';
-      ++p;
-      break;
-    case PREFIX_HEX:
-      memcpy( p, "0x", 2 );
-      p += 2;
-      break;
-    case PREFIX_HEX_UPPER:
-      memcpy( p, "0X", 2 );
-      p += 2;
-      break;
-    case PREFIX_HEX_NO_DIGIT:
-      memcpy( p, "0xg", 4 );
-      ctx->expected_end = sign_end + 1;
-      ctx->nptr = ctx->buffer;
-      return;
-    default:
-      break;
-  }
-
-  switch ( ctx->value ) {
-    case VALUE_ZERO:
-      value = 0;
-      break;
-    case VALUE_ONE:
-      value = 1;
-      break;
-    case VALUE_BELOW:
-      value = VALUE_BELOW_MAX;
-      break;
-    default:
-      value = ULLONG_MAX;
-      break;
-  }
-
-  if ( ctx->value != VALUE_NONE ) {
-    p = AppendDigits( p, value, base, ctx->upper );
-
-    if ( ctx->value == VALUE_ABOVE_MORE ) {
-      memcpy( p, "00", 2 );
-      p += 2;
-    } else if ( ctx->value == VALUE_ABOVE ) {
-      unsigned int last;
-
-      last = DigitValue( p[ -1 ] );
-
-      if ( last + 1 < base ) {
-        p[ -1 ] = DigitChar( last + 1, ctx->upper );
-      } else {
-        *p = '0';
-        ++p;
-      }
-    }
-
-    ctx->expected = value;
-    ctx->expected_end = p;
-
-    if (
-      ( ctx->prefix == PREFIX_HEX || ctx->prefix == PREFIX_HEX_UPPER ) &&
-      base != 16
-    ) {
-      /* The conversion ends before the character x */
-      ctx->expected = 0;
-      ctx->expected_end = sign_end + 1;
-    }
-  }
-
-  switch ( ctx->tail ) {
-    case TAIL_SYMBOL:
-      *p = '!';
-      ++p;
-      break;
-    case TAIL_BEYOND_BASE:
-      *p = DigitChar( base, false );
-      ++p;
-      break;
-    case TAIL_HIGH_BIT:
-      *p = ctx->high_bit;
-      ++p;
-      break;
-    default:
-      break;
-  }
-
-  *p = '\0';
-  ctx->nptr = ctx->buffer;
-}
-
-static void CheckAllHighBitCharacters( Context *ctx )
-{
-  unsigned int c;
-
-  for ( c = 0x80; c <= 0xff; ++c ) {
-    unsigned long long retval;
-
-    ctx->high_bit = (char) c;
-    Build( ctx );
-    ctx->end = (char *) ctx;
-    errno = -1;
-    retval = strtoull( ctx->nptr, ctx->endptr, ctx->base );
-    T_eq_ull( retval, ctx->expected );
-    T_eq_ptr( ctx->end, ctx->expected_end );
-    T_eq_int( errno, -1 );
-  }
-
-  ctx->high_bit = (char) 0xe9;
+  Append( ctx, "!" );
 }
 
 static void CStdlibReqStrtoull_Pre_Base_Prepare(
@@ -812,6 +736,78 @@ static void CStdlibReqStrtoull_Pre_Base_Prepare(
 )
 {
   switch ( state ) {
+    case CStdlibReqStrtoull_Pre_Base_Zero: {
+      /*
+       * While the `base` parameter is equal to zero.
+       */
+      ctx->base = 0;
+      break;
+    }
+
+    case CStdlibReqStrtoull_Pre_Base_XNoDigit: {
+      /*
+       * While the `base` parameter is greater than or equal to two and less
+       * than or equal to 33, while the `base` parameter is not equal to
+       * sixteen.
+       */
+      switch (
+        CStdlibReqStrtoull_Pre_Base_XNoDigit_GetRepresentative( ctx )
+      ) {
+        case CStdlibReqStrtoull_Pre_Base_XNoDigit_Two: {
+          ctx->base = 2;
+          break;
+        }
+
+        case CStdlibReqStrtoull_Pre_Base_XNoDigit_Ten: {
+          ctx->base = 10;
+          break;
+        }
+
+        case CStdlibReqStrtoull_Pre_Base_XNoDigit_Fifteen: {
+          ctx->base = 15;
+          break;
+        }
+
+        case CStdlibReqStrtoull_Pre_Base_XNoDigit_Seventeen: {
+          ctx->base = 17;
+          break;
+        }
+
+        case CStdlibReqStrtoull_Pre_Base_XNoDigit_ThirtyThree: {
+          ctx->base = 33;
+          break;
+        }
+      }
+      break;
+    }
+
+    case CStdlibReqStrtoull_Pre_Base_Sixteen: {
+      /*
+       * While the `base` parameter is equal to sixteen.
+       */
+      ctx->base = 16;
+      break;
+    }
+
+    case CStdlibReqStrtoull_Pre_Base_XDigit: {
+      /*
+       * While the `base` parameter is greater than or equal to 34 and less
+       * than or equal to 36.
+       */
+      switch ( CStdlibReqStrtoull_Pre_Base_XDigit_GetRepresentative( ctx ) ) {
+        case CStdlibReqStrtoull_Pre_Base_XDigit_ThirtyFour: {
+          ctx->base = 34;
+          break;
+        }
+
+        case CStdlibReqStrtoull_Pre_Base_XDigit_ThirtySix: {
+          ctx->base = 36;
+          break;
+        }
+      }
+      break;
+    }
+
     case CStdlibReqStrtoull_Pre_Base_Invalid: {
       /*
        * While the `base` parameter is less than zero, equal to one, or greater
@@ -846,85 +842,7 @@ static void CStdlibReqStrtoull_Pre_Base_Prepare(
       break;
     }
 
-    case CStdlibReqStrtoull_Pre_Base_Zero: {
-      /*
-       * While the `base` parameter is equal to zero.
-       */
-      ctx->base = 0;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_Base_Two: {
-      /*
-       * While the `base` parameter is equal to two.
-       */
-      ctx->base = 2;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_Base_Ten: {
-      /*
-       * While the `base` parameter is equal to ten.
-       */
-      ctx->base = 10;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_Base_Sixteen: {
-      /*
-       * While the `base` parameter is equal to sixteen.
-       */
-      ctx->base = 16;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_Base_XDigit: {
-      /*
-       * While the `base` parameter is greater than or equal to 34 and less
-       * than or equal to 36.
-       */
-      switch ( CStdlibReqStrtoull_Pre_Base_XDigit_GetRepresentative( ctx ) ) {
-        case CStdlibReqStrtoull_Pre_Base_XDigit_ThirtyFour: {
-          ctx->base = 34;
-          break;
-        }
-
-        case CStdlibReqStrtoull_Pre_Base_XDigit_ThirtySix: {
-          ctx->base = 36;
-          break;
-        }
-      }
-      break;
-    }
-
     case CStdlibReqStrtoull_Pre_Base_NA:
-      break;
-  }
-}
-
-static void CStdlibReqStrtoull_Pre_EndPtr_Prepare(
-  CStdlibReqStrtoull_Context   *ctx,
-  CStdlibReqStrtoull_Pre_EndPtr state
-)
-{
-  switch ( state ) {
-    case CStdlibReqStrtoull_Pre_EndPtr_Null: {
-      /*
-       * While the `endptr` parameter is NULL.
-       */
-      ctx->endptr = NULL;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_EndPtr_Ref: {
-      /*
-       * While the `endptr` parameter references an object.
-       */
-      ctx->endptr = &ctx->end;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_EndPtr_NA:
       break;
   }
 }
@@ -937,19 +855,19 @@ static void CStdlibReqStrtoull_Pre_Space_Prepare(
   switch ( state ) {
     case CStdlibReqStrtoull_Pre_Space_None: {
       /*
-       * While the string does not start with a white-space character.
+       * While the string referenced by the `nptr` parameter does not begin
+       * with a white-space character.
        */
-      ctx->space = false;
+      /* The string begins with the next part */
       break;
     }
 
-    case CStdlibReqStrtoull_Pre_Space_Some: {
+    case CStdlibReqStrtoull_Pre_Space_Leading: {
       /*
-       * While the string starts with six white-space characters, which are a
-       * space, a horizontal tab, a newline, a vertical tab, a form feed and a
-       * carriage return, in this order.
+       * While the string referenced by the `nptr` parameter begins with one or
+       * more white-space characters.
        */
-      ctx->space = true;
+      Append( ctx, " \f\n\r\t\v" );
       break;
     }
 
@@ -966,28 +884,31 @@ static void CStdlibReqStrtoull_Pre_Sign_Prepare(
   switch ( state ) {
     case CStdlibReqStrtoull_Pre_Sign_None: {
       /*
-       * While the first character of the string, which is not a white-space
-       * character, is neither a plus sign nor a minus sign.
+       * While the first character after the leading white-space characters of
+       * the string referenced by the `nptr` parameter is neither a plus sign
+       * nor a minus sign.
        */
-      ctx->sign = '\0';
+      ctx->negative = false;
       break;
     }
 
     case CStdlibReqStrtoull_Pre_Sign_Plus: {
       /*
-       * While the first character of the string, which is not a white-space
-       * character, is a plus sign.
+       * While the first character after the leading white-space characters of
+       * the string referenced by the `nptr` parameter is a plus sign.
        */
-      ctx->sign = '+';
+      Append( ctx, "+" );
+      ctx->negative = false;
       break;
     }
 
     case CStdlibReqStrtoull_Pre_Sign_Minus: {
       /*
-       * While the first character of the string, which is not a white-space
-       * character, is a minus sign.
+       * While the first character after the leading white-space characters of
+       * the string referenced by the `nptr` parameter is a minus sign.
        */
-      ctx->sign = '-';
+      Append( ctx, "-" );
+      ctx->negative = true;
       break;
     }
 
@@ -1004,43 +925,38 @@ static void CStdlibReqStrtoull_Pre_Prefix_Prepare(
   switch ( state ) {
     case CStdlibReqStrtoull_Pre_Prefix_None: {
       /*
-       * While the string contains no prefix after its sign.
+       * While the characters after the optional sign do not begin with the
+       * digit zero.
        */
-      ctx->prefix = PREFIX_NONE;
+      ctx->radix = ctx->base == 0 ? 10 : ctx->base;
       break;
     }
 
     case CStdlibReqStrtoull_Pre_Prefix_Zero: {
       /*
-       * While the string contains the character `0` as prefix after its sign.
+       * While the characters after the optional sign begin with the digit zero
+       * which is followed by a character other than `x` and `X`.
        */
-      ctx->prefix = PREFIX_ZERO;
+      Append( ctx, "0" );
+      ctx->radix = ctx->base == 0 ? 8 : ctx->base;
       break;
     }
 
-    case CStdlibReqStrtoull_Pre_Prefix_Hex: {
+    case CStdlibReqStrtoull_Pre_Prefix_HexLower: {
       /*
-       * While the string contains the characters `0x` as prefix after its
-       * sign.
+       * While the characters after the optional sign begin with `0x`.
        */
-      ctx->prefix = PREFIX_HEX;
+      Append( ctx, "0x" );
+      SetHex( ctx );
       break;
     }
 
     case CStdlibReqStrtoull_Pre_Prefix_HexUpper: {
       /*
-       * While the string contains the characters `0X` as prefix after its
-       * sign.
+       * While the characters after the optional sign begin with `0X`.
        */
-      ctx->prefix = PREFIX_HEX_UPPER;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_Prefix_HexNoDigit: {
-      /*
-       * While the characters of the string after its sign are `0xg`.
-       */
-      ctx->prefix = PREFIX_HEX_NO_DIGIT;
+      Append( ctx, "0X" );
+      SetHex( ctx );
       break;
     }
 
@@ -1049,146 +965,115 @@ static void CStdlibReqStrtoull_Pre_Prefix_Prepare(
   }
 }
 
-static void CStdlibReqStrtoull_Pre_Value_Prepare(
-  CStdlibReqStrtoull_Context  *ctx,
-  CStdlibReqStrtoull_Pre_Value state
+static void CStdlibReqStrtoull_Pre_Digits_Prepare(
+  CStdlibReqStrtoull_Context   *ctx,
+  CStdlibReqStrtoull_Pre_Digits state
 )
 {
   switch ( state ) {
-    case CStdlibReqStrtoull_Pre_Value_None: {
+    case CStdlibReqStrtoull_Pre_Digits_None: {
       /*
-       * While the string contains no digit after its sign and its prefix.
+       * While the characters after the optional prefix do not begin with a
+       * digit of the conversion base.
        */
-      ctx->value = VALUE_NONE;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_Value_InRange: {
-      /*
-       * While the digits of the string after its sign and its prefix express a
-       * value which is less than or equal to ULLONG_MAX.
-       */
-      switch (
-        CStdlibReqStrtoull_Pre_Value_InRange_GetRepresentative( ctx )
-      ) {
-        case CStdlibReqStrtoull_Pre_Value_InRange_Zero: {
-          ctx->value = VALUE_ZERO;
+      switch ( CStdlibReqStrtoull_Pre_Digits_None_GetRepresentative( ctx ) ) {
+        case CStdlibReqStrtoull_Pre_Digits_None_Symbol: {
+          AppendNone( ctx, "!" );
           break;
         }
 
-        case CStdlibReqStrtoull_Pre_Value_InRange_One: {
-          ctx->value = VALUE_ONE;
-          break;
-        }
-
-        case CStdlibReqStrtoull_Pre_Value_InRange_Below: {
-          ctx->value = VALUE_BELOW;
-          break;
-        }
-
-        case CStdlibReqStrtoull_Pre_Value_InRange_Max: {
-          ctx->value = VALUE_MAX;
+        case CStdlibReqStrtoull_Pre_Digits_None_HighBit: {
+          AppendNone( ctx, "\xe9" );
           break;
         }
       }
       break;
     }
 
-    case CStdlibReqStrtoull_Pre_Value_AboveMax: {
+    case CStdlibReqStrtoull_Pre_Digits_Value: {
       /*
-       * While the digits of the string after its sign and its prefix express a
-       * value which is greater than ULLONG_MAX.
+       * While the characters after the optional prefix begin with a sequence
+       * of digits of the conversion base, while the value of the sequence is
+       * less than one less than the magnitude of the limit of the type `long`
+       * in the direction of the sign.
+       */
+      AppendValue( ctx );
+      break;
+    }
+
+    case CStdlibReqStrtoull_Pre_Digits_BelowMax: {
+      /*
+       * While the characters after the optional prefix begin with a sequence
+       * of digits of the conversion base, while the value of the sequence is
+       * one less than the magnitude of the limit of the type `long` in the
+       * direction of the sign.
+       */
+      AppendLimit( ctx, -1, "" );
+      break;
+    }
+
+    case CStdlibReqStrtoull_Pre_Digits_Max: {
+      /*
+       * While the characters after the optional prefix begin with a sequence
+       * of digits of the conversion base, while the value of the sequence is
+       * equal to the magnitude of the limit of the type `long` in the
+       * direction of the sign.
+       */
+      AppendLimit( ctx, 0, "" );
+      break;
+    }
+
+    case CStdlibReqStrtoull_Pre_Digits_AboveMax: {
+      /*
+       * While the characters after the optional prefix begin with a sequence
+       * of digits of the conversion base, while the value of the sequence is
+       * greater than the magnitude of the limit of the type `long` in the
+       * direction of the sign.
        */
       switch (
-        CStdlibReqStrtoull_Pre_Value_AboveMax_GetRepresentative( ctx )
+        CStdlibReqStrtoull_Pre_Digits_AboveMax_GetRepresentative( ctx )
       ) {
-        case CStdlibReqStrtoull_Pre_Value_AboveMax_LastDigit: {
-          ctx->value = VALUE_ABOVE;
+        case CStdlibReqStrtoull_Pre_Digits_AboveMax_PlusOne: {
+          AppendLimit( ctx, 1, "" );
           break;
         }
 
-        case CStdlibReqStrtoull_Pre_Value_AboveMax_MoreDigits: {
-          ctx->value = VALUE_ABOVE_MORE;
+        case CStdlibReqStrtoull_Pre_Digits_AboveMax_TwoMoreDigits: {
+          AppendLimit( ctx, 0, "00" );
           break;
         }
       }
       break;
     }
 
-    case CStdlibReqStrtoull_Pre_Value_NA:
+    case CStdlibReqStrtoull_Pre_Digits_NA:
       break;
   }
 }
 
-static void CStdlibReqStrtoull_Pre_Tail_Prepare(
-  CStdlibReqStrtoull_Context *ctx,
-  CStdlibReqStrtoull_Pre_Tail state
+static void CStdlibReqStrtoull_Pre_EndPtr_Prepare(
+  CStdlibReqStrtoull_Context   *ctx,
+  CStdlibReqStrtoull_Pre_EndPtr state
 )
 {
   switch ( state ) {
-    case CStdlibReqStrtoull_Pre_Tail_None: {
+    case CStdlibReqStrtoull_Pre_EndPtr_Null: {
       /*
-       * While the string ends after its digits.
+       * While the `endptr` parameter is equal to NULL.
        */
-      ctx->tail = TAIL_NONE;
+      ctx->endptr = NULL;
       break;
     }
 
-    case CStdlibReqStrtoull_Pre_Tail_Symbol: {
+    case CStdlibReqStrtoull_Pre_EndPtr_Valid: {
       /*
-       * While the string contains the character `!` after its digits, and ends
-       * thereafter.
+       * While the `endptr` parameter references an object of type `char *`.
        */
-      ctx->tail = TAIL_SYMBOL;
+      ctx->endptr = &ctx->end_obj;
       break;
     }
 
-    case CStdlibReqStrtoull_Pre_Tail_BeyondBase: {
-      /*
-       * While the string contains after its digits a character whose digit
-       * value is equal to the base of the conversion, and ends thereafter.
-       */
-      ctx->tail = TAIL_BEYOND_BASE;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_Tail_HighBit: {
-      /*
-       * While the string contains the character with the code 0xE9 after its
-       * digits, and ends thereafter.
-       */
-      ctx->tail = TAIL_HIGH_BIT;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_Tail_NA:
-      break;
-  }
-}
-
-static void CStdlibReqStrtoull_Pre_Letters_Prepare(
-  CStdlibReqStrtoull_Context    *ctx,
-  CStdlibReqStrtoull_Pre_Letters state
-)
-{
-  switch ( state ) {
-    case CStdlibReqStrtoull_Pre_Letters_Lower: {
-      /*
-       * While the letters among the digits of the string are lower case.
-       */
-      ctx->upper = false;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_Letters_Upper: {
-      /*
-       * While the letters among the digits of the string are upper case.
-       */
-      ctx->upper = true;
-      break;
-    }
-
-    case CStdlibReqStrtoull_Pre_Letters_NA:
+    case CStdlibReqStrtoull_Pre_EndPtr_NA:
       break;
   }
 }
@@ -1199,72 +1084,43 @@ static void CStdlibReqStrtoull_Post_Result_Check(
 )
 {
   switch ( state ) {
-    case CStdlibReqStrtoull_Post_Result_Zero: {
-      /*
-       * The return value of strtoull() shall be zero.
-       */
-      T_eq_ull( ctx->retval, 0 );
-      break;
-    }
-
-    case CStdlibReqStrtoull_Post_Result_Value: {
+    case CStdlibReqStrtoull_Post_Result_Converted: {
       /*
        * The return value of strtoull() shall be the value which the digits of
-       * the string express.
+       * the subject sequence of the string referenced by the `nptr` parameter
+       * express in the conversion base.
        */
-      T_eq_ull( ctx->retval, ctx->expected );
+      T_eq_ull( ctx->result, ctx->expected );
       break;
     }
 
     case CStdlibReqStrtoull_Post_Result_Negated: {
       /*
        * The return value of strtoull() shall be the negation of the value
-       * which the digits of the string express, computed in the arithmetic of
-       * the type unsigned long long.
+       * which the digits of the subject sequence of the string referenced by
+       * the `nptr` parameter express in the conversion base.
        */
-      T_eq_ull( ctx->retval, 0 - ctx->expected );
+      T_eq_ull( ctx->result, -ctx->expected );
+      break;
+    }
+
+    case CStdlibReqStrtoull_Post_Result_Zero: {
+      /*
+       * The return value of strtoull() shall be zero.
+       */
+      T_eq_ull( ctx->result, 0 );
       break;
     }
 
     case CStdlibReqStrtoull_Post_Result_Max: {
       /*
-       * The return value of strtoull() shall be ULLONG_MAX.
+       * The return value of strtoull() shall be equal to ULLONG_MAX.
        */
-      T_eq_ull( ctx->retval, ULLONG_MAX );
+      T_eq_ull( ctx->result, ULLONG_MAX );
       break;
     }
 
     case CStdlibReqStrtoull_Post_Result_NA:
-      break;
-  }
-}
-
-static void CStdlibReqStrtoull_Post_End_Check(
-  CStdlibReqStrtoull_Context *ctx,
-  CStdlibReqStrtoull_Post_End state
-)
-{
-  switch ( state ) {
-    case CStdlibReqStrtoull_Post_End_Nptr: {
-      /*
-       * The value of the object referenced by the `endptr` parameter shall be
-       * equal to the value of the `nptr` parameter.
-       */
-      T_eq_ptr( ctx->end, ctx->nptr );
-      break;
-    }
-
-    case CStdlibReqStrtoull_Post_End_Converted: {
-      /*
-       * The value of the object referenced by the `endptr` parameter shall be
-       * the address of the first character of the string after the converted
-       * characters.
-       */
-      T_eq_ptr( ctx->end, ctx->expected_end );
-      break;
-    }
-
-    case CStdlibReqStrtoull_Post_End_NA:
       break;
   }
 }
@@ -1283,19 +1139,19 @@ static void CStdlibReqStrtoull_Post_Errno_Check(
       break;
     }
 
-    case CStdlibReqStrtoull_Post_Errno_Inval: {
+    case CStdlibReqStrtoull_Post_Errno_ERANGE: {
       /*
-       * The value of errno shall be EINVAL.
+       * The value of errno shall be equal to ERANGE.
        */
-      T_eq_int( ctx->errno_value, EINVAL );
+      T_eq_int( ctx->errno_value, ERANGE );
       break;
     }
 
-    case CStdlibReqStrtoull_Post_Errno_Range: {
+    case CStdlibReqStrtoull_Post_Errno_EINVAL: {
       /*
-       * The value of errno shall be ERANGE.
+       * The value of errno shall be equal to EINVAL.
        */
-      T_eq_int( ctx->errno_value, ERANGE );
+      T_eq_int( ctx->errno_value, EINVAL );
       break;
     }
 
@@ -1304,434 +1160,161 @@ static void CStdlibReqStrtoull_Post_Errno_Check(
   }
 }
 
-static void CStdlibReqStrtoull_Setup( CStdlibReqStrtoull_Context *ctx )
+static void CStdlibReqStrtoull_Post_EndPtr_Check(
+  CStdlibReqStrtoull_Context    *ctx,
+  CStdlibReqStrtoull_Post_EndPtr state
+)
 {
-  ctx->saved_errno = errno;
-}
+  switch ( state ) {
+    case CStdlibReqStrtoull_Post_EndPtr_Subject: {
+      /*
+       * The value of the object referenced by the `endptr` parameter shall be
+       * the address of the first character after the subject sequence.
+       */
+      T_eq_ptr( ctx->end_obj, ctx->expected_end );
+      break;
+    }
 
-static void CStdlibReqStrtoull_Setup_Wrap( void *arg )
-{
-  CStdlibReqStrtoull_Context *ctx;
+    case CStdlibReqStrtoull_Post_EndPtr_Nptr: {
+      /*
+       * The value of the object referenced by the `endptr` parameter shall be
+       * equal to the value of the `nptr` parameter.
+       */
+      T_eq_ptr( ctx->end_obj, ctx->buf );
+      break;
+    }
 
-  ctx = arg;
-  ctx->Map.in_action_loop = false;
-  CStdlibReqStrtoull_Setup( ctx );
+    case CStdlibReqStrtoull_Post_EndPtr_Nop: {
+      /*
+       * The value of the object referenced by the `endptr` parameter shall not
+       * be modified.
+       */
+      T_null( ctx->end_obj );
+      break;
+    }
+
+    case CStdlibReqStrtoull_Post_EndPtr_NA:
+      break;
+  }
 }
 
 static void CStdlibReqStrtoull_Prepare( CStdlibReqStrtoull_Context *ctx )
 {
-  ctx->nptr = NULL;
-  ctx->endptr = &ctx->end;
-  ctx->base = 10;
-  ctx->retval = 0x5a5a5a5a5a5a5a5aULL;
-  ctx->space = false;
-  ctx->sign = '\0';
-  ctx->prefix = PREFIX_NONE;
-  ctx->value = VALUE_ONE;
-  ctx->tail = TAIL_NONE;
-  ctx->upper = false;
-  ctx->high_bit = (char) 0xe9;
-  ctx->errno_value = 0;
+  ctx->len = 0;
+  ctx->buf[ 0 ] = '\0';
+  ctx->radix = 0;
+  ctx->negative = false;
+  ctx->x_index = SIZE_MAX;
+  ctx->x_digit = false;
+  ctx->end_obj = NULL;
+  ctx->expected = 0;
+  ctx->expected_end = NULL;
 }
 
 static void CStdlibReqStrtoull_Action( CStdlibReqStrtoull_Context *ctx )
 {
-  if ( ctx->tail == TAIL_HIGH_BIT ) {
-    CheckAllHighBitCharacters( ctx );
-  }
-
-  Build( ctx );
-  ctx->end = (char *) ctx;
   errno = -1;
-  ctx->retval = strtoull( ctx->nptr, ctx->endptr, ctx->base );
+  ctx->result = strtoull( ctx->buf, ctx->endptr, ctx->base );
   ctx->errno_value = errno;
-}
-
-static void CStdlibReqStrtoull_Cleanup( CStdlibReqStrtoull_Context *ctx )
-{
-  errno = ctx->saved_errno;
 }
 
 /* clang-format off */
 
 static const CStdlibReqStrtoull_Entry
 CStdlibReqStrtoull_Entries[] = {
-  { 1, 0, 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_NA,
-    CStdlibReqStrtoull_Post_End_NA, CStdlibReqStrtoull_Post_Errno_NA },
-  { 0, 0, 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Value,
-    CStdlibReqStrtoull_Post_End_Converted, CStdlibReqStrtoull_Post_Errno_Nop },
-  { 0, 0, 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Zero,
-    CStdlibReqStrtoull_Post_End_Nptr, CStdlibReqStrtoull_Post_Errno_Nop },
-  { 0, 0, 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Max,
-    CStdlibReqStrtoull_Post_End_Converted, CStdlibReqStrtoull_Post_Errno_Range },
-#if defined(RTEMS_QUAL)
-  { 0, 0, 0, 0, 0, 0, 1, 0, 0, CStdlibReqStrtoull_Post_Result_Zero,
-    CStdlibReqStrtoull_Post_End_Converted, CStdlibReqStrtoull_Post_Errno_Nop },
+  { 1, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_NA,
+    CStdlibReqStrtoull_Post_Errno_NA, CStdlibReqStrtoull_Post_EndPtr_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Converted,
+    CStdlibReqStrtoull_Post_Errno_Nop, CStdlibReqStrtoull_Post_EndPtr_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Converted,
+    CStdlibReqStrtoull_Post_Errno_Nop, CStdlibReqStrtoull_Post_EndPtr_Subject },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Zero,
+    CStdlibReqStrtoull_Post_Errno_Nop, CStdlibReqStrtoull_Post_EndPtr_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Max,
+    CStdlibReqStrtoull_Post_Errno_ERANGE, CStdlibReqStrtoull_Post_EndPtr_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Max,
+    CStdlibReqStrtoull_Post_Errno_ERANGE,
+    CStdlibReqStrtoull_Post_EndPtr_Subject },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Zero,
+    CStdlibReqStrtoull_Post_Errno_Nop, CStdlibReqStrtoull_Post_EndPtr_Subject },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Negated,
+    CStdlibReqStrtoull_Post_Errno_Nop, CStdlibReqStrtoull_Post_EndPtr_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Negated,
+    CStdlibReqStrtoull_Post_Errno_Nop, CStdlibReqStrtoull_Post_EndPtr_Subject },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Zero,
+    CStdlibReqStrtoull_Post_Errno_Nop, CStdlibReqStrtoull_Post_EndPtr_Nptr },
+#if !defined(RTEMS_QUAL)
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Zero,
+    CStdlibReqStrtoull_Post_Errno_Nop, CStdlibReqStrtoull_Post_EndPtr_Nptr },
 #else
-  { 0, 0, 0, 0, 0, 0, 1, 0, 0, CStdlibReqStrtoull_Post_Result_Zero,
-    CStdlibReqStrtoull_Post_End_Nptr, CStdlibReqStrtoull_Post_Errno_Nop },
-#endif
-  { 0, 0, 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Max,
-    CStdlibReqStrtoull_Post_End_NA, CStdlibReqStrtoull_Post_Errno_Range },
-  { 0, 0, 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Zero,
-    CStdlibReqStrtoull_Post_End_Converted, CStdlibReqStrtoull_Post_Errno_Nop },
-  { 0, 0, 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Negated,
-    CStdlibReqStrtoull_Post_End_Converted, CStdlibReqStrtoull_Post_Errno_Nop },
-#if defined(RTEMS_QUAL)
-  { 0, 0, 0, 1, 1, 1, 1, 1, 1, CStdlibReqStrtoull_Post_Result_Zero,
-    CStdlibReqStrtoull_Post_End_NA, CStdlibReqStrtoull_Post_Errno_Inval },
-#else
-  { 1, 0, 1, 1, 1, 1, 1, 1, 1, CStdlibReqStrtoull_Post_Result_NA,
-    CStdlibReqStrtoull_Post_End_NA, CStdlibReqStrtoull_Post_Errno_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Zero,
+    CStdlibReqStrtoull_Post_Errno_Nop, CStdlibReqStrtoull_Post_EndPtr_Subject },
 #endif
 #if defined(RTEMS_QUAL)
-  { 0, 0, 0, 1, 1, 1, 1, 1, 1, CStdlibReqStrtoull_Post_Result_Zero,
-    CStdlibReqStrtoull_Post_End_Nptr, CStdlibReqStrtoull_Post_Errno_Inval },
+  { 0, 0, 1, 1, 1, 1, 0, CStdlibReqStrtoull_Post_Result_Zero,
+    CStdlibReqStrtoull_Post_Errno_EINVAL, CStdlibReqStrtoull_Post_EndPtr_NA },
 #else
-  { 1, 0, 1, 1, 1, 1, 1, 1, 1, CStdlibReqStrtoull_Post_Result_NA,
-    CStdlibReqStrtoull_Post_End_NA, CStdlibReqStrtoull_Post_Errno_NA },
+  { 1, 0, 1, 1, 1, 1, 1, CStdlibReqStrtoull_Post_Result_NA,
+    CStdlibReqStrtoull_Post_Errno_NA, CStdlibReqStrtoull_Post_EndPtr_NA },
 #endif
-  { 0, 0, 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Zero,
-    CStdlibReqStrtoull_Post_End_NA, CStdlibReqStrtoull_Post_Errno_Nop },
-  { 0, 0, 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtoull_Post_Result_Value,
-    CStdlibReqStrtoull_Post_End_NA, CStdlibReqStrtoull_Post_Errno_Nop }
+#if defined(RTEMS_QUAL)
+  { 0, 0, 1, 1, 1, 1, 0, CStdlibReqStrtoull_Post_Result_Zero,
+    CStdlibReqStrtoull_Post_Errno_EINVAL, CStdlibReqStrtoull_Post_EndPtr_Nptr }
+#else
+  { 1, 0, 1, 1, 1, 1, 1, CStdlibReqStrtoull_Post_Result_NA,
+    CStdlibReqStrtoull_Post_Errno_NA, CStdlibReqStrtoull_Post_EndPtr_NA }
+#endif
 };
 
 static const uint8_t
 CStdlibReqStrtoull_Map[] = {
-  8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0,
-  0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 11, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2,
-  0, 2, 0, 2, 0, 1, 0, 1, 0, 1, 0, 1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0,
-  0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 7, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0,
-  0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 3, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1,
-  1, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, 0, 0, 0, 0, 0
+  3, 9, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 3, 10, 1, 2, 1,
+  2, 1, 2, 4, 5, 3, 10, 1, 2, 1, 2, 1, 2, 4, 5, 3, 9, 1, 2, 1, 2, 1, 2, 4, 5,
+  3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 3, 10, 1, 2, 1, 2, 1, 2, 4, 5, 3, 10, 1, 2, 1,
+  2, 1, 2, 4, 5, 3, 9, 7, 8, 7, 8, 7, 8, 4, 5, 3, 6, 7, 8, 7, 8, 7, 8, 4, 5, 3,
+  10, 7, 8, 7, 8, 7, 8, 4, 5, 3, 10, 7, 8, 7, 8, 7, 8, 4, 5, 3, 9, 1, 2, 1, 2,
+  1, 2, 4, 5, 3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 3, 10, 1, 2, 1, 2, 1, 2, 4, 5, 3,
+  10, 1, 2, 1, 2, 1, 2, 4, 5, 3, 9, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 1, 2, 1, 2,
+  1, 2, 4, 5, 3, 10, 1, 2, 1, 2, 1, 2, 4, 5, 3, 10, 1, 2, 1, 2, 1, 2, 4, 5, 3,
+  9, 7, 8, 7, 8, 7, 8, 4, 5, 3, 6, 7, 8, 7, 8, 7, 8, 4, 5, 3, 10, 7, 8, 7, 8,
+  7, 8, 4, 5, 3, 10, 7, 8, 7, 8, 7, 8, 4, 5, 3, 9, 1, 2, 1, 2, 1, 2, 4, 5, 3,
+  6, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3,
+  6, 3, 6, 3, 9, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 3,
+  6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 9, 7, 8, 7, 8, 7, 8, 4,
+  5, 3, 6, 7, 8, 7, 8, 7, 8, 4, 5, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3,
+  6, 3, 6, 3, 6, 3, 9, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 3,
+  6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 9, 1, 2, 1, 2, 1,
+  2, 4, 5, 3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3,
+  6, 3, 6, 3, 6, 3, 6, 3, 9, 7, 8, 7, 8, 7, 8, 4, 5, 3, 6, 7, 8, 7, 8, 7, 8, 4,
+  5, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 9, 1, 2, 1,
+  2, 1, 2, 4, 5, 3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 3, 10, 1, 2, 1, 2, 1, 2, 4, 5,
+  3, 10, 1, 2, 1, 2, 1, 2, 4, 5, 3, 9, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 1, 2, 1,
+  2, 1, 2, 4, 5, 3, 10, 1, 2, 1, 2, 1, 2, 4, 5, 3, 10, 1, 2, 1, 2, 1, 2, 4, 5,
+  3, 9, 7, 8, 7, 8, 7, 8, 4, 5, 3, 6, 7, 8, 7, 8, 7, 8, 4, 5, 3, 10, 7, 8, 7,
+  8, 7, 8, 4, 5, 3, 10, 7, 8, 7, 8, 7, 8, 4, 5, 3, 9, 1, 2, 1, 2, 1, 2, 4, 5,
+  3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 3, 10, 1, 2, 1, 2, 1, 2, 4, 5, 3, 10, 1, 2, 1,
+  2, 1, 2, 4, 5, 3, 9, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 3,
+  10, 1, 2, 1, 2, 1, 2, 4, 5, 3, 10, 1, 2, 1, 2, 1, 2, 4, 5, 3, 9, 7, 8, 7, 8,
+  7, 8, 4, 5, 3, 6, 7, 8, 7, 8, 7, 8, 4, 5, 3, 10, 7, 8, 7, 8, 7, 8, 4, 5, 3,
+  10, 7, 8, 7, 8, 7, 8, 4, 5, 3, 9, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 1, 2, 1, 2,
+  1, 2, 4, 5, 1, 2, 1, 2, 4, 5, 4, 5, 4, 5, 1, 2, 1, 2, 4, 5, 4, 5, 4, 5, 3, 9,
+  1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 1, 2, 1, 2, 4, 5, 4, 5,
+  4, 5, 1, 2, 1, 2, 4, 5, 4, 5, 4, 5, 3, 9, 7, 8, 7, 8, 7, 8, 4, 5, 3, 6, 7, 8,
+  7, 8, 7, 8, 4, 5, 7, 8, 7, 8, 4, 5, 4, 5, 4, 5, 7, 8, 7, 8, 4, 5, 4, 5, 4, 5,
+  3, 9, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6, 1, 2, 1, 2, 1, 2, 4, 5, 1, 2, 1, 2, 4, 5,
+  4, 5, 4, 5, 1, 2, 1, 2, 4, 5, 4, 5, 4, 5, 3, 9, 1, 2, 1, 2, 1, 2, 4, 5, 3, 6,
+  1, 2, 1, 2, 1, 2, 4, 5, 1, 2, 1, 2, 4, 5, 4, 5, 4, 5, 1, 2, 1, 2, 4, 5, 4, 5,
+  4, 5, 3, 9, 7, 8, 7, 8, 7, 8, 4, 5, 3, 6, 7, 8, 7, 8, 7, 8, 4, 5, 7, 8, 7, 8,
+  4, 5, 4, 5, 4, 5, 7, 8, 7, 8, 4, 5, 4, 5, 4, 5, 11, 12, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 
 /* clang-format on */
@@ -1743,10 +1326,10 @@ static size_t CStdlibReqStrtoull_Scope( void *arg, char *buf, size_t n )
   ctx = arg;
 
   if ( ctx->Map.in_action_loop ) {
-    size_t pcd[ 8 ];
+    size_t pcd[ 6 ];
     size_t i;
 
-    for ( i = 0; i < 8; ++i ) {
+    for ( i = 0; i < 6; ++i ) {
       pcd[ i ] = CStdlibReqStrtoull_PreRepOffset[ i ][ ctx->Map.pcs[ i ] ] +
                  CStdlibReqStrtoull_GetRepresentative( ctx, i );
     }
@@ -1758,7 +1341,7 @@ static size_t CStdlibReqStrtoull_Scope( void *arg, char *buf, size_t n )
 }
 
 static T_fixture CStdlibReqStrtoull_Fixture = {
-  .setup = CStdlibReqStrtoull_Setup_Wrap,
+  .setup = NULL,
   .stop = NULL,
   .teardown = NULL,
   .scope = CStdlibReqStrtoull_Scope,
@@ -1782,59 +1365,45 @@ static void CStdlibReqStrtoull_SetPreConditionStates(
 {
   ctx->Map.pcs[ 0 ] = ctx->Map.pci[ 0 ];
 
-  if ( ctx->Map.entry.Pre_EndPtr_NA ) {
-    ctx->Map.pcs[ 1 ] = CStdlibReqStrtoull_Pre_EndPtr_NA;
+  if ( ctx->Map.entry.Pre_Space_NA ) {
+    ctx->Map.pcs[ 1 ] = CStdlibReqStrtoull_Pre_Space_NA;
   } else {
     ctx->Map.pcs[ 1 ] = ctx->Map.pci[ 1 ];
   }
 
-  if ( ctx->Map.entry.Pre_Space_NA ) {
-    ctx->Map.pcs[ 2 ] = CStdlibReqStrtoull_Pre_Space_NA;
+  if ( ctx->Map.entry.Pre_Sign_NA ) {
+    ctx->Map.pcs[ 2 ] = CStdlibReqStrtoull_Pre_Sign_NA;
   } else {
     ctx->Map.pcs[ 2 ] = ctx->Map.pci[ 2 ];
   }
 
-  if ( ctx->Map.entry.Pre_Sign_NA ) {
-    ctx->Map.pcs[ 3 ] = CStdlibReqStrtoull_Pre_Sign_NA;
+  if ( ctx->Map.entry.Pre_Prefix_NA ) {
+    ctx->Map.pcs[ 3 ] = CStdlibReqStrtoull_Pre_Prefix_NA;
   } else {
     ctx->Map.pcs[ 3 ] = ctx->Map.pci[ 3 ];
   }
 
-  if ( ctx->Map.entry.Pre_Prefix_NA ) {
-    ctx->Map.pcs[ 4 ] = CStdlibReqStrtoull_Pre_Prefix_NA;
+  if ( ctx->Map.entry.Pre_Digits_NA ) {
+    ctx->Map.pcs[ 4 ] = CStdlibReqStrtoull_Pre_Digits_NA;
   } else {
     ctx->Map.pcs[ 4 ] = ctx->Map.pci[ 4 ];
   }
 
-  if ( ctx->Map.entry.Pre_Value_NA ) {
-    ctx->Map.pcs[ 5 ] = CStdlibReqStrtoull_Pre_Value_NA;
+  if ( ctx->Map.entry.Pre_EndPtr_NA ) {
+    ctx->Map.pcs[ 5 ] = CStdlibReqStrtoull_Pre_EndPtr_NA;
   } else {
     ctx->Map.pcs[ 5 ] = ctx->Map.pci[ 5 ];
-  }
-
-  if ( ctx->Map.entry.Pre_Tail_NA ) {
-    ctx->Map.pcs[ 6 ] = CStdlibReqStrtoull_Pre_Tail_NA;
-  } else {
-    ctx->Map.pcs[ 6 ] = ctx->Map.pci[ 6 ];
-  }
-
-  if ( ctx->Map.entry.Pre_Letters_NA ) {
-    ctx->Map.pcs[ 7 ] = CStdlibReqStrtoull_Pre_Letters_NA;
-  } else {
-    ctx->Map.pcs[ 7 ] = ctx->Map.pci[ 7 ];
   }
 }
 
 static void CStdlibReqStrtoull_TestVariant( CStdlibReqStrtoull_Context *ctx )
 {
   CStdlibReqStrtoull_Pre_Base_Prepare( ctx, ctx->Map.pcs[ 0 ] );
-  CStdlibReqStrtoull_Pre_EndPtr_Prepare( ctx, ctx->Map.pcs[ 1 ] );
-  CStdlibReqStrtoull_Pre_Space_Prepare( ctx, ctx->Map.pcs[ 2 ] );
-  CStdlibReqStrtoull_Pre_Sign_Prepare( ctx, ctx->Map.pcs[ 3 ] );
-  CStdlibReqStrtoull_Pre_Prefix_Prepare( ctx, ctx->Map.pcs[ 4 ] );
-  CStdlibReqStrtoull_Pre_Value_Prepare( ctx, ctx->Map.pcs[ 5 ] );
-  CStdlibReqStrtoull_Pre_Tail_Prepare( ctx, ctx->Map.pcs[ 6 ] );
-  CStdlibReqStrtoull_Pre_Letters_Prepare( ctx, ctx->Map.pcs[ 7 ] );
+  CStdlibReqStrtoull_Pre_Space_Prepare( ctx, ctx->Map.pcs[ 1 ] );
+  CStdlibReqStrtoull_Pre_Sign_Prepare( ctx, ctx->Map.pcs[ 2 ] );
+  CStdlibReqStrtoull_Pre_Prefix_Prepare( ctx, ctx->Map.pcs[ 3 ] );
+  CStdlibReqStrtoull_Pre_Digits_Prepare( ctx, ctx->Map.pcs[ 4 ] );
+  CStdlibReqStrtoull_Pre_EndPtr_Prepare( ctx, ctx->Map.pcs[ 5 ] );
 
   if ( ctx->Map.skip_rep ) {
     return;
@@ -1842,8 +1411,8 @@ static void CStdlibReqStrtoull_TestVariant( CStdlibReqStrtoull_Context *ctx )
 
   CStdlibReqStrtoull_Action( ctx );
   CStdlibReqStrtoull_Post_Result_Check( ctx, ctx->Map.entry.Post_Result );
-  CStdlibReqStrtoull_Post_End_Check( ctx, ctx->Map.entry.Post_End );
   CStdlibReqStrtoull_Post_Errno_Check( ctx, ctx->Map.entry.Post_Errno );
+  CStdlibReqStrtoull_Post_EndPtr_Check( ctx, ctx->Map.entry.Post_EndPtr );
 }
 
 /**
@@ -1859,67 +1428,54 @@ T_TEST_CASE_FIXTURE( CStdlibReqStrtoull, &CStdlibReqStrtoull_Fixture )
   CStdlibReqStrtoull_ResetRepresentatives( ctx );
 
   for (
-    ctx->Map.pci[ 0 ] = CStdlibReqStrtoull_Pre_Base_Invalid;
+    ctx->Map.pci[ 0 ] = CStdlibReqStrtoull_Pre_Base_Zero;
     ctx->Map.pci[ 0 ] < CStdlibReqStrtoull_Pre_Base_NA;
     ++ctx->Map.pci[ 0 ]
   ) {
     for (
-      ctx->Map.pci[ 1 ] = CStdlibReqStrtoull_Pre_EndPtr_Null;
-      ctx->Map.pci[ 1 ] < CStdlibReqStrtoull_Pre_EndPtr_NA;
+      ctx->Map.pci[ 1 ] = CStdlibReqStrtoull_Pre_Space_None;
+      ctx->Map.pci[ 1 ] < CStdlibReqStrtoull_Pre_Space_NA;
       ++ctx->Map.pci[ 1 ]
     ) {
       for (
-        ctx->Map.pci[ 2 ] = CStdlibReqStrtoull_Pre_Space_None;
-        ctx->Map.pci[ 2 ] < CStdlibReqStrtoull_Pre_Space_NA;
+        ctx->Map.pci[ 2 ] = CStdlibReqStrtoull_Pre_Sign_None;
+        ctx->Map.pci[ 2 ] < CStdlibReqStrtoull_Pre_Sign_NA;
         ++ctx->Map.pci[ 2 ]
       ) {
         for (
-          ctx->Map.pci[ 3 ] = CStdlibReqStrtoull_Pre_Sign_None;
-          ctx->Map.pci[ 3 ] < CStdlibReqStrtoull_Pre_Sign_NA;
+          ctx->Map.pci[ 3 ] = CStdlibReqStrtoull_Pre_Prefix_None;
+          ctx->Map.pci[ 3 ] < CStdlibReqStrtoull_Pre_Prefix_NA;
           ++ctx->Map.pci[ 3 ]
         ) {
           for (
-            ctx->Map.pci[ 4 ] = CStdlibReqStrtoull_Pre_Prefix_None;
-            ctx->Map.pci[ 4 ] < CStdlibReqStrtoull_Pre_Prefix_NA;
+            ctx->Map.pci[ 4 ] = CStdlibReqStrtoull_Pre_Digits_None;
+            ctx->Map.pci[ 4 ] < CStdlibReqStrtoull_Pre_Digits_NA;
             ++ctx->Map.pci[ 4 ]
           ) {
             for (
-              ctx->Map.pci[ 5 ] = CStdlibReqStrtoull_Pre_Value_None;
-              ctx->Map.pci[ 5 ] < CStdlibReqStrtoull_Pre_Value_NA;
+              ctx->Map.pci[ 5 ] = CStdlibReqStrtoull_Pre_EndPtr_Null;
+              ctx->Map.pci[ 5 ] < CStdlibReqStrtoull_Pre_EndPtr_NA;
               ++ctx->Map.pci[ 5 ]
             ) {
+              ctx->Map.entry = CStdlibReqStrtoull_PopEntry( ctx );
+
+              if ( ctx->Map.entry.Skip ) {
+                continue;
+              }
+
+              CStdlibReqStrtoull_SetPreConditionStates( ctx );
+
               for (
-                ctx->Map.pci[ 6 ] = CStdlibReqStrtoull_Pre_Tail_None;
-                ctx->Map.pci[ 6 ] < CStdlibReqStrtoull_Pre_Tail_NA;
-                ++ctx->Map.pci[ 6 ]
+                ctx->Map.rep = 0;
+                ctx->Map.rep <
+                CStdlibReqStrtoull_GetRepresentativeCount( ctx );
+                ++ctx->Map.rep
               ) {
-                for (
-                  ctx->Map.pci[ 7 ] = CStdlibReqStrtoull_Pre_Letters_Lower;
-                  ctx->Map.pci[ 7 ] < CStdlibReqStrtoull_Pre_Letters_NA;
-                  ++ctx->Map.pci[ 7 ]
-                ) {
-                  ctx->Map.entry = CStdlibReqStrtoull_PopEntry( ctx );
+                ctx->Map.skip_rep = false;
+                CStdlibReqStrtoull_Prepare( ctx );
+                CStdlibReqStrtoull_TestVariant( ctx );
 
-                  if ( ctx->Map.entry.Skip ) {
-                    continue;
-                  }
-
-                  CStdlibReqStrtoull_SetPreConditionStates( ctx );
-
-                  for (
-                    ctx->Map.rep = 0;
-                    ctx->Map.rep <
-                    CStdlibReqStrtoull_GetRepresentativeCount( ctx );
-                    ++ctx->Map.rep
-                  ) {
-                    ctx->Map.skip_rep = false;
-                    CStdlibReqStrtoull_Prepare( ctx );
-                    CStdlibReqStrtoull_TestVariant( ctx );
-                    CStdlibReqStrtoull_Cleanup( ctx );
-
-                    CStdlibReqStrtoull_MarkRepresentatives( ctx );
-                  }
-                }
+                CStdlibReqStrtoull_MarkRepresentatives( ctx );
               }
             }
           }

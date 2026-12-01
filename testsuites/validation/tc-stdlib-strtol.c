@@ -94,6 +94,7 @@ typedef enum {
 typedef enum {
   CStdlibReqStrtol_Pre_Digits_None,
   CStdlibReqStrtol_Pre_Digits_Value,
+  CStdlibReqStrtol_Pre_Digits_BelowMax,
   CStdlibReqStrtol_Pre_Digits_Max,
   CStdlibReqStrtol_Pre_Digits_AboveMax,
   CStdlibReqStrtol_Pre_Digits_NA
@@ -106,12 +107,13 @@ typedef enum {
 } CStdlibReqStrtol_Pre_EndPtr;
 
 typedef enum {
-  CStdlibReqStrtol_Post_Value_Converted,
-  CStdlibReqStrtol_Post_Value_Zero,
-  CStdlibReqStrtol_Post_Value_Max,
-  CStdlibReqStrtol_Post_Value_Min,
-  CStdlibReqStrtol_Post_Value_NA
-} CStdlibReqStrtol_Post_Value;
+  CStdlibReqStrtol_Post_Result_Converted,
+  CStdlibReqStrtol_Post_Result_Negated,
+  CStdlibReqStrtol_Post_Result_Zero,
+  CStdlibReqStrtol_Post_Result_Max,
+  CStdlibReqStrtol_Post_Result_Min,
+  CStdlibReqStrtol_Post_Result_NA
+} CStdlibReqStrtol_Post_Result;
 
 typedef enum {
   CStdlibReqStrtol_Post_Errno_Nop,
@@ -135,7 +137,7 @@ typedef struct {
   uint16_t Pre_Prefix_NA : 1;
   uint16_t Pre_Digits_NA : 1;
   uint16_t Pre_EndPtr_NA : 1;
-  uint16_t Post_Value : 3;
+  uint16_t Post_Result : 3;
   uint16_t Post_Errno : 2;
   uint16_t Post_EndPtr : 2;
 } CStdlibReqStrtol_Entry;
@@ -240,7 +242,7 @@ typedef struct {
     /**
      * @brief This member records the representatives which ran.
      */
-    bool rep_ran[ 36 ];
+    bool rep_ran[ 38 ];
 
     /**
      * @brief If this member is true, then the test action loop is executed.
@@ -294,8 +296,16 @@ static const char *const CStdlibReqStrtol_PreDesc_Sign[] =
 static const char *const CStdlibReqStrtol_PreDesc_Prefix[] =
   { "None", "Zero", "HexLower", "HexUpper", "NA" };
 
-static const char *const CStdlibReqStrtol_PreDesc_Digits[] =
-  { "None", "Value", "Max", "AboveMaxPlusOne", "AboveMaxTwoMoreDigits", "NA" };
+static const char *const CStdlibReqStrtol_PreDesc_Digits[] = {
+  "NoneSymbol",
+  "NoneHighBit",
+  "Value",
+  "BelowMax",
+  "Max",
+  "AboveMaxPlusOne",
+  "AboveMaxTwoMoreDigits",
+  "NA"
+};
 
 static const char *const CStdlibReqStrtol_PreDesc_EndPtr[] =
   { "Null", "Valid", "NA" };
@@ -332,6 +342,11 @@ typedef enum {
 } CStdlibReqStrtol_Pre_Base_Invalid_Rep;
 
 typedef enum {
+  CStdlibReqStrtol_Pre_Digits_None_Symbol,
+  CStdlibReqStrtol_Pre_Digits_None_HighBit
+} CStdlibReqStrtol_Pre_Digits_None_Rep;
+
+typedef enum {
   CStdlibReqStrtol_Pre_Digits_AboveMax_PlusOne,
   CStdlibReqStrtol_Pre_Digits_AboveMax_TwoMoreDigits
 } CStdlibReqStrtol_Pre_Digits_AboveMax_Rep;
@@ -347,7 +362,7 @@ static const uint8_t CStdlibReqStrtol_PreRepOffset_Prefix[] =
   { 0, 1, 2, 3, 4, 5 };
 
 static const uint8_t CStdlibReqStrtol_PreRepOffset_Digits[] =
-  { 0, 1, 2, 3, 5, 6 };
+  { 0, 2, 3, 4, 5, 7, 8 };
 
 static const uint8_t CStdlibReqStrtol_PreRepOffset_EndPtr[] = { 0, 1, 2, 3 };
 
@@ -442,6 +457,16 @@ CStdlibReqStrtol_Pre_Base_Invalid_GetRepresentative(
   ) CStdlibReqStrtol_GetRepresentative( ctx, 0 );
 }
 
+static CStdlibReqStrtol_Pre_Digits_None_Rep
+CStdlibReqStrtol_Pre_Digits_None_GetRepresentative(
+  const CStdlibReqStrtol_Context *ctx
+)
+{
+  return (
+    CStdlibReqStrtol_Pre_Digits_None_Rep
+  ) CStdlibReqStrtol_GetRepresentative( ctx, 4 );
+}
+
 static CStdlibReqStrtol_Pre_Digits_AboveMax_Rep
 CStdlibReqStrtol_Pre_Digits_AboveMax_GetRepresentative(
   const CStdlibReqStrtol_Context *ctx
@@ -452,9 +477,9 @@ CStdlibReqStrtol_Pre_Digits_AboveMax_GetRepresentative(
   ) CStdlibReqStrtol_GetRepresentative( ctx, 4 );
 }
 
-static const uint8_t CStdlibReqStrtol_PreRepBase[] = { 0, 15, 18, 22, 27, 33 };
+static const uint8_t CStdlibReqStrtol_PreRepBase[] = { 0, 15, 18, 22, 27, 35 };
 
-static const uint8_t CStdlibReqStrtol_PreRepStates[] = { 5, 2, 3, 4, 4, 2 };
+static const uint8_t CStdlibReqStrtol_PreRepStates[] = { 5, 2, 3, 4, 5, 2 };
 
 static void CStdlibReqStrtol_ResetRepresentatives(
   CStdlibReqStrtol_Context *ctx
@@ -462,7 +487,7 @@ static void CStdlibReqStrtol_ResetRepresentatives(
 {
   size_t i;
 
-  for ( i = 0; i < 36; ++i ) {
+  for ( i = 0; i < 38; ++i ) {
     ctx->Map.rep_ran[ i ] = false;
   }
 }
@@ -555,12 +580,7 @@ static bool StopsAtX( const Context *ctx )
   return ctx->x_index != SIZE_MAX && ctx->radix != 16 && !ctx->x_digit;
 }
 
-static long Negate( const Context *ctx, long value )
-{
-  return ctx->negative ? -value : value;
-}
-
-static void AppendNone( Context *ctx )
+static void AppendNone( Context *ctx, const char *stop )
 {
   if ( ctx->x_index != SIZE_MAX && !ctx->x_digit ) {
     /* The subject sequence is the digit zero before the x or X */
@@ -569,8 +589,8 @@ static void AppendNone( Context *ctx )
     ctx->expected_end = &ctx->buf[ ctx->len ];
   }
 
-  ctx->expected = ctx->x_digit ? Negate( ctx, 33 ) : 0;
-  Append( ctx, "!" );
+  ctx->expected = ctx->x_digit ? 33 : 0;
+  Append( ctx, stop );
 }
 
 static int DigitValue( char c )
@@ -632,7 +652,7 @@ static void AppendValue( Context *ctx )
     ctx->expected_end = &ctx->buf[ ctx->x_index ];
   } else {
     ctx->expected_end = &ctx->buf[ ctx->len ];
-    ctx->expected = Negate( ctx, value );
+    ctx->expected = value;
   }
 
   Append( ctx, stop );
@@ -665,7 +685,7 @@ static void IncrementDigits( Context *ctx, size_t begin )
   ++ctx->len;
 }
 
-static void AppendLimit( Context *ctx, int increment, const char *more )
+static void AppendLimit( Context *ctx, int delta, const char *more )
 {
   char          digits[ sizeof( unsigned long ) * CHAR_BIT + 1 ];
   unsigned long limit;
@@ -676,6 +696,11 @@ static void AppendLimit( Context *ctx, int increment, const char *more )
     limit = (unsigned long) LONG_MAX + 1;
   } else {
     limit = LONG_MAX;
+  }
+
+  if ( delta < 0 ) {
+    --limit;
+    ctx->expected = (long) limit;
   }
 
   i = sizeof( digits ) - 1;
@@ -690,7 +715,7 @@ static void AppendLimit( Context *ctx, int increment, const char *more )
   begin = ctx->len;
   Append( ctx, &digits[ i ] );
 
-  if ( increment != 0 ) {
+  if ( delta > 0 ) {
     IncrementDigits( ctx, begin );
   }
 
@@ -837,8 +862,8 @@ static void CStdlibReqStrtol_Pre_Space_Prepare(
 
     case CStdlibReqStrtol_Pre_Space_Leading: {
       /*
-       * While the string referenced by the `nptr` parameter begins with a
-       * sequence which contains each white-space character.
+       * While the string referenced by the `nptr` parameter begins with one or
+       * more white-space characters.
        */
       Append( ctx, " \f\n\r\t\v" );
       break;
@@ -947,29 +972,50 @@ static void CStdlibReqStrtol_Pre_Digits_Prepare(
     case CStdlibReqStrtol_Pre_Digits_None: {
       /*
        * While the characters after the optional prefix do not begin with a
-       * digit of the base.
+       * digit of the conversion base.
        */
-      AppendNone( ctx );
+      switch ( CStdlibReqStrtol_Pre_Digits_None_GetRepresentative( ctx ) ) {
+        case CStdlibReqStrtol_Pre_Digits_None_Symbol: {
+          AppendNone( ctx, "!" );
+          break;
+        }
+
+        case CStdlibReqStrtol_Pre_Digits_None_HighBit: {
+          AppendNone( ctx, "\xe9" );
+          break;
+        }
+      }
       break;
     }
 
     case CStdlibReqStrtol_Pre_Digits_Value: {
       /*
        * While the characters after the optional prefix begin with a sequence
-       * of digits of the base, while the value of the sequence is less than
-       * the magnitude of the limit of the type `long` in the direction of the
-       * sign.
+       * of digits of the conversion base, while the value of the sequence is
+       * less than one less than the magnitude of the limit of the type `long`
+       * in the direction of the sign.
        */
       AppendValue( ctx );
+      break;
+    }
+
+    case CStdlibReqStrtol_Pre_Digits_BelowMax: {
+      /*
+       * While the characters after the optional prefix begin with a sequence
+       * of digits of the conversion base, while the value of the sequence is
+       * one less than the magnitude of the limit of the type `long` in the
+       * direction of the sign.
+       */
+      AppendLimit( ctx, -1, "" );
       break;
     }
 
     case CStdlibReqStrtol_Pre_Digits_Max: {
       /*
        * While the characters after the optional prefix begin with a sequence
-       * of digits of the base, while the value of the sequence is equal to the
-       * magnitude of the limit of the type `long` in the direction of the
-       * sign.
+       * of digits of the conversion base, while the value of the sequence is
+       * equal to the magnitude of the limit of the type `long` in the
+       * direction of the sign.
        */
       AppendLimit( ctx, 0, "" );
       break;
@@ -978,9 +1024,9 @@ static void CStdlibReqStrtol_Pre_Digits_Prepare(
     case CStdlibReqStrtol_Pre_Digits_AboveMax: {
       /*
        * While the characters after the optional prefix begin with a sequence
-       * of digits of the base, while the value of the sequence is greater than
-       * the magnitude of the limit of the type `long` in the direction of the
-       * sign.
+       * of digits of the conversion base, while the value of the sequence is
+       * greater than the magnitude of the limit of the type `long` in the
+       * direction of the sign.
        */
       switch (
         CStdlibReqStrtol_Pre_Digits_AboveMax_GetRepresentative( ctx )
@@ -1030,31 +1076,41 @@ static void CStdlibReqStrtol_Pre_EndPtr_Prepare(
   }
 }
 
-static void CStdlibReqStrtol_Post_Value_Check(
-  CStdlibReqStrtol_Context   *ctx,
-  CStdlibReqStrtol_Post_Value state
+static void CStdlibReqStrtol_Post_Result_Check(
+  CStdlibReqStrtol_Context    *ctx,
+  CStdlibReqStrtol_Post_Result state
 )
 {
   switch ( state ) {
-    case CStdlibReqStrtol_Post_Value_Converted: {
+    case CStdlibReqStrtol_Post_Result_Converted: {
       /*
-       * The return value of strtol() shall be the value of the subject
-       * sequence of the string referenced by the `nptr` parameter, negated if
-       * the subject sequence begins with a minus sign.
+       * The return value of strtol() shall be the value which the digits of
+       * the subject sequence of the string referenced by the `nptr` parameter
+       * express in the conversion base.
        */
       T_eq_long( ctx->result, ctx->expected );
       break;
     }
 
-    case CStdlibReqStrtol_Post_Value_Zero: {
+    case CStdlibReqStrtol_Post_Result_Negated: {
       /*
-       * The return value of strtol() shall be equal to zero.
+       * The return value of strtol() shall be the negation of the value which
+       * the digits of the subject sequence of the string referenced by the
+       * `nptr` parameter express in the conversion base.
+       */
+      T_eq_long( ctx->result, -ctx->expected );
+      break;
+    }
+
+    case CStdlibReqStrtol_Post_Result_Zero: {
+      /*
+       * The return value of strtol() shall be zero.
        */
       T_eq_long( ctx->result, 0 );
       break;
     }
 
-    case CStdlibReqStrtol_Post_Value_Max: {
+    case CStdlibReqStrtol_Post_Result_Max: {
       /*
        * The return value of strtol() shall be equal to LONG_MAX.
        */
@@ -1062,7 +1118,7 @@ static void CStdlibReqStrtol_Post_Value_Check(
       break;
     }
 
-    case CStdlibReqStrtol_Post_Value_Min: {
+    case CStdlibReqStrtol_Post_Result_Min: {
       /*
        * The return value of strtol() shall be equal to LONG_MIN.
        */
@@ -1070,7 +1126,7 @@ static void CStdlibReqStrtol_Post_Value_Check(
       break;
     }
 
-    case CStdlibReqStrtol_Post_Value_NA:
+    case CStdlibReqStrtol_Post_Result_NA:
       break;
   }
 }
@@ -1119,7 +1175,7 @@ static void CStdlibReqStrtol_Post_EndPtr_Check(
     case CStdlibReqStrtol_Post_EndPtr_Subject: {
       /*
        * The value of the object referenced by the `endptr` parameter shall be
-       * set to the address of the first character after the subject sequence.
+       * the address of the first character after the subject sequence.
        */
       T_eq_ptr( ctx->end_obj, ctx->expected_end );
       break;
@@ -1128,7 +1184,7 @@ static void CStdlibReqStrtol_Post_EndPtr_Check(
     case CStdlibReqStrtol_Post_EndPtr_Nptr: {
       /*
        * The value of the object referenced by the `endptr` parameter shall be
-       * set to the value of the `nptr` parameter.
+       * equal to the value of the `nptr` parameter.
        */
       T_eq_ptr( ctx->end_obj, ctx->buf );
       break;
@@ -1172,81 +1228,99 @@ static void CStdlibReqStrtol_Action( CStdlibReqStrtol_Context *ctx )
 
 static const CStdlibReqStrtol_Entry
 CStdlibReqStrtol_Entries[] = {
-  { 1, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_NA,
+  { 1, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_NA,
     CStdlibReqStrtol_Post_Errno_NA, CStdlibReqStrtol_Post_EndPtr_NA },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Zero,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Zero,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_NA },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Converted,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Converted,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_NA },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Converted,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Converted,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_Subject },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Zero,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Zero,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_Subject },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Max,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Max,
     CStdlibReqStrtol_Post_Errno_ERANGE, CStdlibReqStrtol_Post_EndPtr_NA },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Max,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Max,
     CStdlibReqStrtol_Post_Errno_ERANGE, CStdlibReqStrtol_Post_EndPtr_Subject },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Max,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Negated,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_NA },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Max,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Negated,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_Subject },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Min,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Max,
+    CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_NA },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Max,
+    CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_Subject },
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Min,
     CStdlibReqStrtol_Post_Errno_ERANGE, CStdlibReqStrtol_Post_EndPtr_NA },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Min,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Min,
     CStdlibReqStrtol_Post_Errno_ERANGE, CStdlibReqStrtol_Post_EndPtr_Subject },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Zero,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Zero,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_Nptr },
 #if !defined(RTEMS_QUAL)
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Zero,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Zero,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_Nptr },
 #else
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Zero,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Zero,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_Subject },
 #endif
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Min,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Min,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_NA },
-  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Value_Min,
+  { 0, 0, 0, 0, 0, 0, 0, CStdlibReqStrtol_Post_Result_Min,
     CStdlibReqStrtol_Post_Errno_Nop, CStdlibReqStrtol_Post_EndPtr_Subject },
-  { 0, 0, 1, 1, 1, 1, 0, CStdlibReqStrtol_Post_Value_Zero,
+  { 0, 0, 1, 1, 1, 1, 0, CStdlibReqStrtol_Post_Result_Zero,
     CStdlibReqStrtol_Post_Errno_EINVAL, CStdlibReqStrtol_Post_EndPtr_NA },
-  { 0, 0, 1, 1, 1, 1, 0, CStdlibReqStrtol_Post_Value_Zero,
+#if defined(RTEMS_QUAL)
+  { 0, 0, 1, 1, 1, 1, 0, CStdlibReqStrtol_Post_Result_Zero,
+    CStdlibReqStrtol_Post_Errno_EINVAL, CStdlibReqStrtol_Post_EndPtr_Nptr }
+#else
+  { 0, 0, 1, 1, 1, 1, 0, CStdlibReqStrtol_Post_Result_Zero,
     CStdlibReqStrtol_Post_Errno_EINVAL, CStdlibReqStrtol_Post_EndPtr_Nop }
+#endif
 };
 
 static const uint8_t
 CStdlibReqStrtol_Map[] = {
-  1, 11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 12, 2, 3, 7, 8, 5, 6, 1,
-  12, 2, 3, 7, 8, 5, 6, 1, 11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 12,
-  2, 3, 7, 8, 5, 6, 1, 12, 2, 3, 7, 8, 5, 6, 1, 11, 2, 3, 13, 14, 9, 10, 1, 4,
-  2, 3, 13, 14, 9, 10, 1, 12, 2, 3, 13, 14, 9, 10, 1, 12, 2, 3, 13, 14, 9, 10,
-  1, 11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 12, 2, 3, 7, 8, 5, 6, 1,
-  12, 2, 3, 7, 8, 5, 6, 1, 11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 12,
-  2, 3, 7, 8, 5, 6, 1, 12, 2, 3, 7, 8, 5, 6, 1, 11, 2, 3, 13, 14, 9, 10, 1, 4,
-  2, 3, 13, 14, 9, 10, 1, 12, 2, 3, 13, 14, 9, 10, 1, 12, 2, 3, 13, 14, 9, 10,
-  1, 11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 4, 1, 4, 1, 4, 1, 4, 1,
-  4, 1, 4, 1, 4, 1, 4, 1, 11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 4,
-  1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 11, 2, 3, 13, 14, 9, 10, 1, 4,
-  2, 3, 13, 14, 9, 10, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 11,
-  2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4,
-  1, 4, 1, 4, 1, 11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 4, 1, 4, 1,
-  4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 11, 2, 3, 13, 14, 9, 10, 1, 4, 2, 3, 13,
-  14, 9, 10, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 11, 2, 3, 7, 8,
-  5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 12, 2, 3, 7, 8, 5, 6, 1, 12, 2, 3, 7, 8, 5,
-  6, 1, 11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 12, 2, 3, 7, 8, 5, 6,
-  1, 12, 2, 3, 7, 8, 5, 6, 1, 11, 2, 3, 13, 14, 9, 10, 1, 4, 2, 3, 13, 14, 9,
-  10, 1, 12, 2, 3, 13, 14, 9, 10, 1, 12, 2, 3, 13, 14, 9, 10, 1, 11, 2, 3, 7,
-  8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 12, 2, 3, 7, 8, 5, 6, 1, 12, 2, 3, 7, 8,
-  5, 6, 1, 11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 1, 12, 2, 3, 7, 8, 5,
-  6, 1, 12, 2, 3, 7, 8, 5, 6, 1, 11, 2, 3, 13, 14, 9, 10, 1, 4, 2, 3, 13, 14,
-  9, 10, 1, 12, 2, 3, 13, 14, 9, 10, 1, 12, 2, 3, 13, 14, 9, 10, 1, 11, 2, 3,
-  7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 2, 3, 2, 3, 5, 6, 5, 6, 2, 3, 2, 3, 5, 6,
-  5, 6, 1, 11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 2, 3, 2, 3, 5, 6, 5,
-  6, 2, 3, 2, 3, 5, 6, 5, 6, 1, 11, 2, 3, 13, 14, 9, 10, 1, 4, 2, 3, 13, 14, 9,
-  10, 2, 3, 2, 3, 9, 10, 9, 10, 2, 3, 2, 3, 9, 10, 9, 10, 1, 11, 2, 3, 7, 8, 5,
-  6, 1, 4, 2, 3, 7, 8, 5, 6, 2, 3, 2, 3, 5, 6, 5, 6, 2, 3, 2, 3, 5, 6, 5, 6, 1,
-  11, 2, 3, 7, 8, 5, 6, 1, 4, 2, 3, 7, 8, 5, 6, 2, 3, 2, 3, 5, 6, 5, 6, 2, 3,
-  2, 3, 5, 6, 5, 6, 1, 11, 2, 3, 13, 14, 9, 10, 1, 4, 2, 3, 13, 14, 9, 10, 2,
-  3, 2, 3, 9, 10, 9, 10, 2, 3, 2, 3, 9, 10, 9, 10, 15, 16, 0, 0, 0, 0, 0, 0, 0,
+  1, 13, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 1, 14, 2, 3,
+  2, 3, 9, 10, 5, 6, 1, 14, 2, 3, 2, 3, 9, 10, 5, 6, 1, 13, 2, 3, 2, 3, 9, 10,
+  5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 1, 14, 2, 3, 2, 3, 9, 10, 5, 6, 1, 14,
+  2, 3, 2, 3, 9, 10, 5, 6, 1, 13, 7, 8, 7, 8, 15, 16, 11, 12, 1, 4, 7, 8, 7, 8,
+  15, 16, 11, 12, 1, 14, 7, 8, 7, 8, 15, 16, 11, 12, 1, 14, 7, 8, 7, 8, 15, 16,
+  11, 12, 1, 13, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 1, 14,
+  2, 3, 2, 3, 9, 10, 5, 6, 1, 14, 2, 3, 2, 3, 9, 10, 5, 6, 1, 13, 2, 3, 2, 3,
+  9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 1, 14, 2, 3, 2, 3, 9, 10, 5, 6,
+  1, 14, 2, 3, 2, 3, 9, 10, 5, 6, 1, 13, 7, 8, 7, 8, 15, 16, 11, 12, 1, 4, 7,
+  8, 7, 8, 15, 16, 11, 12, 1, 14, 7, 8, 7, 8, 15, 16, 11, 12, 1, 14, 7, 8, 7,
+  8, 15, 16, 11, 12, 1, 13, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10,
+  5, 6, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 13, 2,
+  3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 1, 4, 1, 4, 1, 4,
+  1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 13, 7, 8, 7, 8, 15, 16, 11, 12, 1, 4,
+  7, 8, 7, 8, 15, 16, 11, 12, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4,
+  1, 4, 1, 4, 1, 13, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 1,
+  4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 13, 2, 3, 2, 3,
+  9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1,
+  4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 13, 7, 8, 7, 8, 15, 16, 11, 12, 1, 4, 7, 8, 7,
+  8, 15, 16, 11, 12, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1,
+  4, 1, 13, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 1, 14, 2,
+  3, 2, 3, 9, 10, 5, 6, 1, 14, 2, 3, 2, 3, 9, 10, 5, 6, 1, 13, 2, 3, 2, 3, 9,
+  10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 1, 14, 2, 3, 2, 3, 9, 10, 5, 6, 1,
+  14, 2, 3, 2, 3, 9, 10, 5, 6, 1, 13, 7, 8, 7, 8, 15, 16, 11, 12, 1, 4, 7, 8,
+  7, 8, 15, 16, 11, 12, 1, 14, 7, 8, 7, 8, 15, 16, 11, 12, 1, 14, 7, 8, 7, 8,
+  15, 16, 11, 12, 1, 13, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5,
+  6, 1, 14, 2, 3, 2, 3, 9, 10, 5, 6, 1, 14, 2, 3, 2, 3, 9, 10, 5, 6, 1, 13, 2,
+  3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 1, 14, 2, 3, 2, 3, 9,
+  10, 5, 6, 1, 14, 2, 3, 2, 3, 9, 10, 5, 6, 1, 13, 7, 8, 7, 8, 15, 16, 11, 12,
+  1, 4, 7, 8, 7, 8, 15, 16, 11, 12, 1, 14, 7, 8, 7, 8, 15, 16, 11, 12, 1, 14,
+  7, 8, 7, 8, 15, 16, 11, 12, 1, 13, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3,
+  9, 10, 5, 6, 2, 3, 2, 3, 5, 6, 5, 6, 5, 6, 2, 3, 2, 3, 5, 6, 5, 6, 5, 6, 1,
+  13, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 2, 3, 2, 3, 5, 6,
+  5, 6, 5, 6, 2, 3, 2, 3, 5, 6, 5, 6, 5, 6, 1, 13, 7, 8, 7, 8, 15, 16, 11, 12,
+  1, 4, 7, 8, 7, 8, 15, 16, 11, 12, 7, 8, 7, 8, 11, 12, 11, 12, 11, 12, 7, 8,
+  7, 8, 11, 12, 11, 12, 11, 12, 1, 13, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2,
+  3, 9, 10, 5, 6, 2, 3, 2, 3, 5, 6, 5, 6, 5, 6, 2, 3, 2, 3, 5, 6, 5, 6, 5, 6,
+  1, 13, 2, 3, 2, 3, 9, 10, 5, 6, 1, 4, 2, 3, 2, 3, 9, 10, 5, 6, 2, 3, 2, 3, 5,
+  6, 5, 6, 5, 6, 2, 3, 2, 3, 5, 6, 5, 6, 5, 6, 1, 13, 7, 8, 7, 8, 15, 16, 11,
+  12, 1, 4, 7, 8, 7, 8, 15, 16, 11, 12, 7, 8, 7, 8, 11, 12, 11, 12, 11, 12, 7,
+  8, 7, 8, 11, 12, 11, 12, 11, 12, 17, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -1254,7 +1328,8 @@ CStdlibReqStrtol_Map[] = {
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-  0
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 
 /* clang-format on */
@@ -1346,7 +1421,7 @@ static void CStdlibReqStrtol_TestVariant( CStdlibReqStrtol_Context *ctx )
   }
 
   CStdlibReqStrtol_Action( ctx );
-  CStdlibReqStrtol_Post_Value_Check( ctx, ctx->Map.entry.Post_Value );
+  CStdlibReqStrtol_Post_Result_Check( ctx, ctx->Map.entry.Post_Result );
   CStdlibReqStrtol_Post_Errno_Check( ctx, ctx->Map.entry.Post_Errno );
   CStdlibReqStrtol_Post_EndPtr_Check( ctx, ctx->Map.entry.Post_EndPtr );
 }
