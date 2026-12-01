@@ -173,8 +173,14 @@ pre-conditions:
       While the string referenced by the ${../if/strtol:/params[0]/name} parameter
       does not begin with a ${/c/ctype/glossary/white-space:/term}.
   - name: Leading
-    test-code: |
-      Append( ctx, " \f\n\r\t\v" );
+    representatives:
+    - name: One
+      test-code: |
+        Append( ctx, " " );
+    - name: Each
+      test-code: |
+        Append( ctx, " \f\n\r\t\v" );
+    test-code: null
     text: |
       While the string referenced by the ${../if/strtol:/params[0]/name} parameter
       begins with one or more ${/c/ctype/glossary/white-space:/plural}.
@@ -251,21 +257,23 @@ pre-conditions:
       While the characters after the optional prefix do not begin with a digit of the
       ${../glossary/conversion-base:/term}.
   - name: Value
-    test-code: |
-      AppendValue( ctx );
+    representatives:
+    - name: Small
+      test-code: |
+        AppendValue( ctx );
+    - name: BelowMax
+      test-code: |
+        if ( ctx->x_digit ) {
+          ${.:skip}
+        } else {
+          AppendLimit( ctx, -1, "" );
+        }
+    test-code: null
     text: |
       While the characters after the optional prefix begin with a sequence of digits
       of the ${../glossary/conversion-base:/term}, while the value of the sequence is
-      less than one less than the magnitude of the limit of the type `long` in the
-      direction of the sign.
-  - name: BelowMax
-    test-code: |
-      AppendLimit( ctx, -1, "" );
-    text: |
-      While the characters after the optional prefix begin with a sequence of digits
-      of the ${../glossary/conversion-base:/term}, while the value of the sequence is
-      one less than the magnitude of the limit of the type `long` in the direction of
-      the sign.
+      less than the magnitude of the limit of the type `long` in the direction of the
+      sign.
   - name: Max
     test-code: |
       AppendLimit( ctx, 0, "" );
@@ -327,7 +335,9 @@ rationale: |
   not applicable.
 
   Dimension Space covers the leading ${/c/ctype/glossary/white-space:/plural}, 2
-  states. The implementation skips them with ${/c/ctype/if/isspace:/name}.
+  states. The implementation skips them with ${/c/ctype/if/isspace:/name}. The
+  state Leading takes one space and the six white-space characters of the C
+  locale.
 
   Dimension Sign covers the optional sign, 3 states. ${/ref/std/c23/strtol:/name}
   negates the value of a ${../glossary/subject-sequence:/term} which begins with
@@ -346,24 +356,31 @@ rationale: |
   of zero or sixteen with the states HexLower or HexUpper and the state None of
   the dimension Digits.
 
-  Dimension Digits covers the value of the digits, 5 states. The limit of the
+  Dimension Digits covers the value of the digits, 4 states. The limit of the
   type `long` is ${/c/if/long_max:/name} for a positive value and
   ${/c/if/long_min:/name} for a negative value. The implementation compares the
   accumulated value with the limit divided by the base and the last digit with
-  the remainder. The states BelowMax, Max and AboveMax hold the values one below
-  the limit, the limit and one above the limit. The state Max holds the limit
-  itself. The state AboveMax takes the value one above it and the digits of the
-  limit followed by two more digits, so the implementation continues to read
-  digits after it detected the overflow. A value out of range gives the limit and
-  the error ${/c/errno/if/erange:/name}. The digits of the state Value include a
-  digit, an uppercase letter, and a lowercase letter where the base permits them,
-  so the test computes their value for each base. A character which is no digit
-  of the base follows the digits. The state None takes the character `!` and a
-  character with the most significant bit set, so the implementation reads a
-  character above 0x7f after the sign and after the prefix.
+  the remainder. The state Value takes small values and the value one below the
+  limit. The representative BelowMax skips a base from 34 to 36 with the prefix
+  `0x` or `0X`, since the `x` is a digit there and the value overflows. The state
+  Max holds the limit itself. The state AboveMax takes the value one above it and
+  the digits of the limit followed by two more digits, so the implementation
+  continues to read digits after it detected the overflow. A value out of range
+  gives the limit and the error ${/c/errno/if/erange:/name}. The digits of the
+  state Value include a digit, an uppercase letter, and a lowercase letter where
+  the base permits them, so the test computes their value for each base. A
+  character which is no digit of the base follows the digits. The representative
+  products combine each base with each value of the digits, since the remainder
+  of the limit divided by the base decides the check of the last digit. The state
+  None takes the character `!` and a character with the most significant bit set,
+  so the implementation reads a character above 0x7f after the sign and after the
+  prefix.
 
   Dimension EndPtr covers the ${../if/strtol:/params[1]/name} parameter, 2
   states.
+representative-products:
+- - Base
+  - Digits
 requirement-type: functional
 skip-reasons: {}
 test-action: |
@@ -720,27 +737,9 @@ transition-map:
       then: Zero
     - if:
         pre-conditions:
-          Base: XDigit
-          Digits: BelowMax
-          Prefix:
-          - HexLower
-          - HexUpper
-          Sign: Minus
-      then: Min
-    - if:
-        pre-conditions:
-          Base: XDigit
-          Digits: BelowMax
-          Prefix:
-          - HexLower
-          - HexUpper
-      then: Max
-    - if:
-        pre-conditions:
           Digits:
           - None
           - Value
-          - BelowMax
           Sign: Minus
       then: Negated
     - if:
@@ -748,7 +747,6 @@ transition-map:
           Digits:
           - None
           - Value
-          - BelowMax
       then: Converted
     - if:
         pre-conditions:
@@ -770,9 +768,7 @@ transition-map:
     - if:
         pre-conditions:
           Base: XDigit
-          Digits:
-          - BelowMax
-          - Max
+          Digits: Max
           Prefix:
           - HexLower
           - HexUpper
