@@ -18,10 +18,10 @@ post-conditions:
       T_eq_ptr( ctx->retval, ctx->expected );
     text: |
       The ${/glossary/returnvalue:/term} of ${../if/getenv:/name} shall be the
-      address of the character which follows the first equals sign of the first
-      environment entry which contains an equals sign and whose characters before its
-      first equals sign are equal to the characters of the string referenced by the
-      ${../if/getenv:/params[0]/name} parameter before its first equals sign.
+      address of the character which follows the first equals sign of the first entry
+      of the array referenced by ${/c/unistd/if/environ:/name} whose
+      ${../glossary/entry-name:/term} is equal to the
+      ${../glossary/search-name:/term}.
   - name: 'Null'
     test-code: |
       T_null( ctx->retval );
@@ -38,7 +38,8 @@ post-conditions:
       T_eq_mem( ctx->env, ctx->env_before, sizeof( ctx->env ) );
       T_eq_mem( ctx->storage, ctx->storage_before, sizeof( ctx->storage ) );
     text: |
-      The environment shall not be modified.
+      The ${/c/unistd/if/environ:/name} variable and the objects which it references
+      shall not be modified.
   test-epilogue: null
   test-prologue: null
 - name: Errno
@@ -57,115 +58,152 @@ pre-conditions:
     test-code: |
       ctx->kind = ENVIRON_NULL;
     text: |
-      While the variable `environ` is a null pointer.
+      While ${/c/unistd/if/environ:/name} is ${/c/if/null:/name}.
   - name: Empty
     test-code: |
       ctx->kind = ENVIRON_EMPTY;
     text: |
-      While the variable `environ` references an array which contains only a null
-      pointer.
+      While ${/c/unistd/if/environ:/name} references an array which contains only a
+      ${/c/if/null:/name} pointer.
   - name: Entries
     test-code: |
       ctx->kind = ENVIRON_ENTRIES;
     text: |
-      While the variable `environ` references an array of the pointers to the strings
-      `ALPHA=one`, `BETA=`, `GAMMA=two`, `DELTA`, `GAMMA=three`, `EPSILONX=four`,
-      `ZE=five` and `=x`, in this order, followed by a null pointer.
+      While ${/c/unistd/if/environ:/name} references an array of the pointers to the
+      strings `ALPHA=one`, `BETA=`, `GAMMA=two`, `DELTA`, `GAMMA=three`,
+      `EPSILONX=four`, `ZE=five` and `=x`, in this order, followed by a
+      ${/c/if/null:/name} pointer.
   test-epilogue: null
   test-prologue: null
-- name: Name
+- name: Key
   states:
   - name: Found
     representatives:
     - name: Match
       test-code: |
-        ctx->name = "ALPHA";
+        ctx->key = "ALPHA";
         ctx->expected_entry = 0;
     - name: EmptyValue
       test-code: |
-        ctx->name = "BETA";
+        ctx->key = "BETA";
         ctx->expected_entry = 1;
     - name: Duplicate
       test-code: |
-        ctx->name = "GAMMA";
+        ctx->key = "GAMMA";
         ctx->expected_entry = 2;
     - name: EmptyName
       test-code: |
-        ctx->name = "";
+        ctx->key = "";
         ctx->expected_entry = 7;
     test-code: null
     text: |
-      While the array which `environ` references contains an entry which begins with
-      the name specified by the ${../if/getenv:/params[0]/name} parameter followed by
-      an equals sign, while the name contains no equals sign.
-  - name: Assign
-    test-code: |
-      ctx->name = "ALPHA=other";
-      ctx->expected_entry = 0;
-    text: |
-      While the string referenced by the ${../if/getenv:/params[0]/name} parameter
-      contains an equals sign, and its characters before the first equals sign are
-      equal to the characters before the first equals sign of exactly one environment
-      entry.
+      While the array referenced by ${/c/unistd/if/environ:/name} contains an entry
+      whose ${../glossary/entry-name:/term} is equal to the
+      ${../glossary/search-name:/term}.
   - name: NotFound
     representatives:
     - name: Absent
       test-code: |
-        ctx->name = "XLPHA";
+        ctx->key = "XLPHA";
         ctx->expected_entry = NO_ENTRY;
     - name: Mismatch
       test-code: |
-        ctx->name = "ALPHB";
+        ctx->key = "ALPHB";
         ctx->expected_entry = NO_ENTRY;
     - name: Prefix
       test-code: |
-        ctx->name = "EPSILON";
+        ctx->key = "EPSILON";
         ctx->expected_entry = NO_ENTRY;
     - name: Longer
       test-code: |
-        ctx->name = "ZEE";
+        ctx->key = "ZEE";
         ctx->expected_entry = NO_ENTRY;
     - name: NoEquals
       test-code: |
-        ctx->name = "DELTA";
+        ctx->key = "DELTA";
         ctx->expected_entry = NO_ENTRY;
     - name: Unterminated
       test-code: |
-        ctx->name = "DELTAS";
+        ctx->key = "DELTAS";
         ctx->expected_entry = NO_ENTRY;
     test-code: null
     text: |
-      While the array which `environ` references contains no entry which begins with
-      the name specified by the ${../if/getenv:/params[0]/name} parameter followed by
-      an equals sign, while the name contains no equals sign.
+      While the array referenced by ${/c/unistd/if/environ:/name} contains no entry
+      whose ${../glossary/entry-name:/term} is equal to the
+      ${../glossary/search-name:/term}.
+  test-epilogue: null
+  test-prologue: null
+- name: EqualsSign
+  states:
+  - name: 'No'
+    test-code: |
+      ctx->name = ctx->key;
+    text: |
+      While the string referenced by the ${../if/getenv:/params[0]/name} parameter
+      contains no equals sign.
+  - name: 'Yes'
+    representatives:
+    - name: Value
+      test-code: |
+        AppendValue( ctx, "=other" );
+    - name: EmptyValue
+      test-code: |
+        AppendValue( ctx, "=" );
+    - name: SecondEqualsSign
+      test-code: |
+        AppendValue( ctx, "=a=b" );
+    test-code: null
+    text: |
+      While the string referenced by the ${../if/getenv:/params[0]/name} parameter
+      contains an equals sign.
   test-epilogue: null
   test-prologue: null
 rationale: |
   ${/ref/std/posix-2024/getenv:/name} requires the function to return a pointer
-  to the value of the environment variable with the specified name, and a null
-  pointer where the environment contains no such variable. It defines no error
-  for the function. It does not define the behaviour for a null `environ`, for a
-  name which contains an equals sign and for the empty name, so this requirement
-  states the behaviour of the implementation for them.
+  to the value of the environment variable with the specified name. Where the
+  environment contains no such variable, the function returns a null pointer. The
+  standard defines no error for the function. It does not define the behaviour
+  for a ${/c/if/null:/name} ${/c/unistd/if/environ:/name} and for a name which
+  contains an equals sign. This requirement states the behaviour of the
+  implementation for them.
 
-  The qualified configuration uses `cpukit/libc/stdlib/getenv.c`, the other
-  configurations use the function of Newlib. For the state Assign Newlib returns
-  a null pointer, so the transition map gives the post-condition Result the state
-  Value for `RTEMS_QUAL` and the state Null otherwise.
+  The pre-qualified library uses `cpukit/libc/stdlib/getenv.c`. The other
+  configurations use the function of Newlib, which returns a null pointer for a
+  name with an equals sign. The transition map therefore gives the state Value to
+  the state Yes of dimension EqualsSign for `RTEMS_QUAL` alone.
 
-  The states Null and Empty of the dimension Environ give the same result for
-  each name, so the dimension Name does not apply to them. The state Found takes
-  a plain match, an entry with an empty value, a name which two entries hold, of
-  which the function returns the first, and the empty name, which matches the
-  entry `=x`. The state NotFound takes each way in which a name and an entry
-  differ: no entry begins with the first character of the name, the last
-  character differs, the name is a prefix of a longer name, the name is longer
-  than the name of an entry, an entry has no equals sign, and the name continues
-  where an entry without an equals sign ends. The comparison stops at the first
-  character which differs, so the length of the name needs no states of its own.
+  Dimension Environ covers the value of ${/c/unistd/if/environ:/name}, 3 states.
+  The states Null and Empty give the same result for each name, so the dimensions
+  Key and EqualsSign do not apply to them.
+
+  Dimension Key covers the existence of an entry whose
+  ${../glossary/entry-name:/term} is equal to the
+  ${../glossary/search-name:/term}, 2 states. The state Found takes a plain match
+  and an entry with an empty value. It takes a name which two entries hold, of
+  which the function returns the first. It also takes the empty name, which
+  matches the entry `=x`.
+
+  The state NotFound takes each way in which a name and an entry differ. No entry
+  begins with the first character of the name. The last character differs. The
+  name is a prefix of a longer name, or the name is longer than the name of an
+  entry. An entry has no equals sign, or the name continues where such an entry
+  ends. The comparison stops at the first character which differs, so the length
+  of the name needs no states of its own.
+
+  Dimension EqualsSign covers whether the string referenced by the
+  ${../if/getenv:/params[0]/name} parameter contains an equals sign, 2 states.
+  The state Yes appends a value, an empty value, and a value which contains a
+  second equals sign. The last one shows that the first equals sign ends the
+  ${../glossary/search-name:/term}.
+
+  The representative product of Key and EqualsSign runs each name with each
+  value.
 
   The function returns the address in the entry and no copy, so the
   post-condition Result compares the addresses.
+representative-products:
+- - Key
+  - EqualsSign
 requirement-type: functional
 skip-reasons: {}
 test-action: |
@@ -179,17 +217,28 @@ test-cleanup: |
   environ = ctx->saved_environ;
 test-context:
 - brief: |
+    This member specifies the ${../glossary/search-name:/term}.
+  description: null
+  member: |
+    const char *key
+- brief: |
     This member specifies the ${../if/getenv:/params[0]/name} parameter value.
   description: null
   member: |
     const char *name
+- brief: |
+    This member provides the storage of a name which contains an equals sign.
+  description: null
+  member: |
+    char name_with_value[ 16 ]
 - brief: |
     This member contains the return value.
   description: null
   member: |
     char *retval
 - brief: |
-    This member specifies the kind of the array which `environ` references.
+    This member specifies the kind of the array which ${/c/unistd/if/environ:/name}
+    references.
   description: null
   member: |
     int kind
@@ -205,14 +254,14 @@ test-context:
   member: |
     char *expected
 - brief: |
-    This member contains the value which the variable `environ` has during the
-    call.
+    This member contains the value which ${/c/unistd/if/environ:/name} has during
+    the call.
   description: null
   member: |
     char **environ_value
 - brief: |
-    This member contains the value which the variable `environ` had before the test
-    case.
+    This member contains the value which ${/c/unistd/if/environ:/name} had before
+    the test case.
   description: null
   member: |
     char **saved_environ
@@ -253,6 +302,7 @@ test-includes:
 - unistd.h
 test-local-includes: []
 test-prepare: |
+  ctx->key = "ALPHA";
   ctx->name = "ALPHA";
   ctx->kind = ENVIRON_NULL;
   ctx->expected_entry = NO_ENTRY;
@@ -284,6 +334,19 @@ test-support: |
     "ZE=five",
     "=x"
   };
+
+  static void AppendValue( Context *ctx, const char *value )
+  {
+    size_t n;
+    size_t m;
+
+    n = strlen( ctx->key );
+    m = strlen( value ) + 1;
+    T_quiet_lt_sz( n + m, sizeof( ctx->name_with_value ) );
+    memcpy( ctx->name_with_value, ctx->key, n );
+    memcpy( &ctx->name_with_value[ n ], value, m );
+    ctx->name = ctx->name_with_value;
+  }
 
   static void Arrange( Context *ctx )
   {
@@ -329,7 +392,8 @@ transition-map:
     Result:
     - if:
         pre-conditions:
-          Name: Found
+          EqualsSign: 'No'
+          Key: Found
       then: Value
     - else: 'Null'
     Environment:
@@ -338,7 +402,12 @@ transition-map:
     - else: Nop
   pre-conditions:
     Environ: all
-    Name:
+    Key:
+      applicable:
+        pre-conditions:
+          Environ:
+          - Entries
+    EqualsSign:
       applicable:
         pre-conditions:
           Environ:
@@ -351,6 +420,8 @@ transition-map:
   pre-conditions:
     Environ:
     - Entries
-    Name:
-    - Assign
+    Key:
+    - Found
+    EqualsSign:
+    - 'Yes'
 type: requirement
