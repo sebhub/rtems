@@ -6,9 +6,9 @@ index-entries: []
 interface-type: unspecified-define
 links:
 - role: interface-placement
-  uid: /c/if/unistd
+  uid: header
 - role: interface-ingroup
-  uid: /c/if/group
+  uid: group
 - path: basedefs/unistd.h.html
   role: reference
   uid: /ref/std/posix-2024
