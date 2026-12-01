@@ -56,12 +56,13 @@
  *   - Check that _Sched_Count() returned the count of scheduler instances
  *     configured by the test suite.
  *
- * - Call _Sched_Index() with each scheduler of the table of configured
- *   schedulers as the home scheduler of the calling thread. Move the processor
- *   1 to the scheduler C and D, since a home scheduler needs a processor.
+ * - Call _Sched_Index() with each scheduler instance of the scheduler table
+ *   configured by the application as the home scheduler of the calling thread.
+ *   Move the processor 1 to the scheduler C and D, since a home scheduler
+ *   needs a processor.
  *
  *   - Check that _Sched_Index() returned the position of the home scheduler of
- *     the calling thread in the table.
+ *     the calling thread in the scheduler table.
  *
  * @{
  */
@@ -125,9 +126,10 @@ static void NewlibValSched_Action_0( void )
 }
 
 /**
- * @brief Call _Sched_Index() with each scheduler of the table of configured
- *   schedulers as the home scheduler of the calling thread. Move the processor
- *   1 to the scheduler C and D, since a home scheduler needs a processor.
+ * @brief Call _Sched_Index() with each scheduler instance of the scheduler
+ *   table configured by the application as the home scheduler of the calling
+ *   thread. Move the processor 1 to the scheduler C and D, since a home
+ *   scheduler needs a processor.
  */
 static void NewlibValSched_Action_1( void )
 {
@@ -140,7 +142,7 @@ static void NewlibValSched_Action_1( void )
 
   /*
    * Check that _Sched_Index() returned the position of the home scheduler of
-   * the calling thread in the table.
+   * the calling thread in the scheduler table.
    */
   for ( i = 0; i < SCHEDULER_COUNT; ++i ) {
     T_eq_int( index[ i ], (int) i );

@@ -35,9 +35,12 @@
 #include "config.h"
 #endif
 
+#include <rtems.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/lock.h>
+
+#include "ts-config.h"
 
 #include <rtems/test.h>
 
@@ -430,13 +433,30 @@ static void NewlibReqSchedNameToIndex_CheckRepresentatives(
   }
 }
 
+typedef NewlibReqSchedNameToIndex_Context Context;
+
 #if defined( RTEMS_SMP )
 #define SCHEDULER_COUNT 4
 #else
 #define SCHEDULER_COUNT 1
 #endif
 
-static const char names[ 4 ][ 5 ] = { "A   ", "B   ", "C   ", "D   " };
+static const rtems_name names[ SCHEDULER_COUNT ] = {
+  TEST_SCHEDULER_A_NAME,
+#if defined( RTEMS_SMP )
+  TEST_SCHEDULER_B_NAME,
+  TEST_SCHEDULER_C_NAME,
+  TEST_SCHEDULER_D_NAME
+#endif
+};
+
+static void SetText( Context *ctx, rtems_name name )
+{
+  ctx->text[ 0 ] = (char) ( name >> 24 );
+  ctx->text[ 1 ] = (char) ( name >> 16 );
+  ctx->text[ 2 ] = (char) ( name >> 8 );
+  ctx->text[ 3 ] = (char) name;
+}
 
 static void NewlibReqSchedNameToIndex_Pre_SchedulerName_Prepare(
   NewlibReqSchedNameToIndex_Context          *ctx,
@@ -446,8 +466,8 @@ static void NewlibReqSchedNameToIndex_Pre_SchedulerName_Prepare(
   switch ( state ) {
     case NewlibReqSchedNameToIndex_Pre_SchedulerName_NoZeroByte: {
       /*
-       * While no name of a scheduler of the table of configured schedulers
-       * contains a zero byte.
+       * Where no name of a scheduler instance of the scheduler table
+       * configured by the application contains a zero byte.
        */
       ctx->expected_index = -3;
       break;
@@ -455,8 +475,8 @@ static void NewlibReqSchedNameToIndex_Pre_SchedulerName_Prepare(
 
     case NewlibReqSchedNameToIndex_Pre_SchedulerName_ZeroByte: {
       /*
-       * While the name of a scheduler of the table of configured schedulers
-       * contains a zero byte.
+       * Where the name of a scheduler instance of the scheduler table
+       * configured by the application contains a zero byte.
        */
       ctx->expected_index = -3;
       break;
@@ -543,20 +563,20 @@ static void NewlibReqSchedNameToIndex_Pre_Name_Prepare(
     case NewlibReqSchedNameToIndex_Pre_Name_Match: {
       /*
        * While the first four characters of the string referenced by the `name`
-       * parameter are the name of a scheduler of the table of configured
-       * schedulers.
+       * parameter are the name of a scheduler instance of the scheduler table
+       * configured by the application.
        */
       switch (
         NewlibReqSchedNameToIndex_Pre_Name_Match_GetRepresentative( ctx )
       ) {
         case NewlibReqSchedNameToIndex_Pre_Name_Match_First: {
-          memcpy( ctx->text, names[ 0 ], 4 );
+          SetText( ctx, names[ 0 ] );
           ctx->expected_index = 0;
           break;
         }
 
         case NewlibReqSchedNameToIndex_Pre_Name_Match_Last: {
-          memcpy( ctx->text, names[ SCHEDULER_COUNT - 1 ], 4 );
+          SetText( ctx, names[ SCHEDULER_COUNT - 1 ] );
           ctx->expected_index = SCHEDULER_COUNT - 1;
           break;
         }
@@ -567,24 +587,24 @@ static void NewlibReqSchedNameToIndex_Pre_Name_Prepare(
     case NewlibReqSchedNameToIndex_Pre_Name_Other: {
       /*
        * While the first four characters of the string referenced by the `name`
-       * parameter are not the name of a scheduler of the table of configured
-       * schedulers.
+       * parameter are not the name of a scheduler instance of the scheduler
+       * table configured by the application.
        */
       switch (
         NewlibReqSchedNameToIndex_Pre_Name_Other_GetRepresentative( ctx )
       ) {
         case NewlibReqSchedNameToIndex_Pre_Name_Other_Letter: {
-          memcpy( ctx->text, "Z   ", 4 );
+          SetText( ctx, rtems_build_name( 'Z', ' ', ' ', ' ' ) );
           break;
         }
 
         case NewlibReqSchedNameToIndex_Pre_Name_Other_Reversed: {
-          memcpy( ctx->text, "   A", 4 );
+          SetText( ctx, __builtin_bswap32( names[ 0 ] ) );
           break;
         }
 
         case NewlibReqSchedNameToIndex_Pre_Name_Other_LastCharacter: {
-          memcpy( ctx->text, "A  Z", 4 );
+          SetText( ctx, ( names[ 0 ] & ~UINT32_C( 0xff ) ) | 'Z' );
           break;
         }
       }
@@ -605,12 +625,12 @@ static void NewlibReqSchedNameToIndex_Post_Result_Check(
     case NewlibReqSchedNameToIndex_Post_Result_Index: {
       /*
        * The return value of _Sched_Name_to_index() shall be the lowest index
-       * of the schedulers of the table of configured schedulers whose name is
-       * equal to the name which the directive builds from at most `len` and at
-       * most four characters of the string referenced by the `name` parameter,
-       * with the first character in the most significant byte, each character
-       * converted to an unsigned 8-bit value, and a zero byte for each missing
-       * character.
+       * of the scheduler instances of the scheduler table configured by the
+       * application whose name is equal to the name which the directive builds
+       * from at most `len` and at most four characters of the string
+       * referenced by the `name` parameter, with the first character in the
+       * most significant byte, each character converted to an unsigned 8-bit
+       * value, and a zero byte for each missing character.
        */
       T_eq_int( ctx->result, ctx->expected_index );
       break;

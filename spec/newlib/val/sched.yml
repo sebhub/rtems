@@ -21,10 +21,10 @@ test-actions:
       uid: ../req/sched-count
   links: []
 - action-brief: |
-    Call ${../if/sched-index:/name} with each scheduler of the table of configured
-    schedulers as the ${/glossary/scheduler-home:/term} of the calling thread. Move
-    the processor 1 to the scheduler C and D, since a home scheduler needs a
-    processor.
+    Call ${../if/sched-index:/name} with each ${/glossary/schedulerinstance:/term}
+    of the scheduler table configured by the application as the
+    ${/glossary/scheduler-home:/term} of the calling thread. Move the processor 1
+    to the scheduler C and D, since a home scheduler needs a processor.
   action-code: |
     int    index[ SCHEDULER_COUNT ];
     size_t i;
@@ -35,7 +35,7 @@ test-actions:
   checks:
   - brief: |
       Check that ${../if/sched-index:/name} returned the position of the
-      ${/glossary/scheduler-home:/term} of the calling thread in the table.
+      ${/glossary/scheduler-home:/term} of the calling thread in the scheduler table.
     code: |
       for ( i = 0; i < SCHEDULER_COUNT; ++i ) {
         T_eq_int( index[ i ], (int) i );

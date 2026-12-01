@@ -9,10 +9,11 @@ links:
 - role: requirement-refinement
   uid: /score/sched/req/group
 rationale: |
-  The index of a scheduler is its position in the table of configured schedulers,
-  counted from zero.
+  The index of a ${/glossary/schedulerinstance:/term} is its position in the
+  scheduler table configured by the application, counted from zero.
 requirement-type: functional
 text: |
   The ${../if/sched-index:/name} directive shall return the index of the
-  ${/glossary/scheduler-home:/term} of the calling thread.
+  ${/glossary/scheduler-home:/term} of the calling thread in the scheduler table
+  configured by the application.
 type: requirement

@@ -492,7 +492,7 @@ static void NewlibReqSchedProcessorCount_Pre_Index_Prepare(
     case NewlibReqSchedProcessorCount_Pre_Index_Valid: {
       /*
        * While the `index` parameter is greater than or equal to zero and less
-       * than the count of scheduler instances.
+       * than the count of scheduler instances configured by the application.
        */
       switch (
         NewlibReqSchedProcessorCount_Pre_Index_Valid_GetRepresentative( ctx )
@@ -517,7 +517,7 @@ static void NewlibReqSchedProcessorCount_Pre_Index_Prepare(
     case NewlibReqSchedProcessorCount_Pre_Index_Invalid: {
       /*
        * While the `index` parameter is greater than or equal to the count of
-       * scheduler instances.
+       * scheduler instances configured by the application.
        */
       switch (
         NewlibReqSchedProcessorCount_Pre_Index_Invalid_GetRepresentative( ctx )

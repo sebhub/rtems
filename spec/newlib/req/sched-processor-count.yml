@@ -15,15 +15,15 @@ post-conditions:
     test-code: |
       T_eq_int( ctx->result, ctx->expected );
     text: |
-      The return value of ${../if/sched-processor-count:/name} shall be the count of
-      processors owned by the ${/glossary/schedulerinstance:/term} specified by the
-      `index` parameter.
+      The ${/glossary/returnvalue:/term} of ${../if/sched-processor-count:/name}
+      shall be the count of processors owned by the
+      ${/glossary/schedulerinstance:/term} specified by the `index` parameter.
   - name: Zero
     test-code: |
       T_eq_int( ctx->result, 0 );
     text: |
-      The return value of ${../if/sched-processor-count:/name} shall be equal to
-      zero.
+      The ${/glossary/returnvalue:/term} of ${../if/sched-processor-count:/name}
+      shall be equal to zero.
   test-epilogue: null
   test-prologue: null
 pre-conditions:
@@ -66,7 +66,7 @@ pre-conditions:
     test-code: null
     text: |
       While the `index` parameter is greater than or equal to zero and less than the
-      count of ${/glossary/schedulerinstance:/plural}.
+      count of ${/glossary/schedulerinstance:/plural} configured by the application.
   - name: Invalid
     representatives:
     - name: Count
@@ -78,7 +78,7 @@ pre-conditions:
     test-code: null
     text: |
       While the `index` parameter is greater than or equal to the count of
-      ${/glossary/schedulerinstance:/plural}.
+      ${/glossary/schedulerinstance:/plural} configured by the application.
   - name: Negative
     representatives:
     - name: MinusOne
@@ -94,10 +94,11 @@ pre-conditions:
   test-prologue: null
 rationale: |
   The index of a ${/glossary/schedulerinstance:/term} is its position in the
-  scheduler table configured by the application. The test suite has the scheduler
-  instances A, B, C and D in ${/glossary/smp:/term} configurations. Otherwise, it
-  has only scheduler instance A. The representatives First and Last of the state
-  Valid select the first and the last scheduler instance of the table.
+  scheduler table configured by the application, counted from zero. The test
+  suite has the scheduler instances A, B, C and D in ${/glossary/smp:/term}
+  configurations. Otherwise, it has only scheduler instance A. The
+  representatives First and Last of the state Valid select the first and the last
+  scheduler instance of the table.
 
   The test moves processors between the scheduler instances to set up the state
   of Processors. Scheduler instance A owns the processor 0 and the runner task,
