@@ -61,11 +61,16 @@ typedef enum {
 } CStdlibReqGetenv_Pre_Environ;
 
 typedef enum {
-  CStdlibReqGetenv_Pre_Name_Found,
-  CStdlibReqGetenv_Pre_Name_Assign,
-  CStdlibReqGetenv_Pre_Name_NotFound,
-  CStdlibReqGetenv_Pre_Name_NA
-} CStdlibReqGetenv_Pre_Name;
+  CStdlibReqGetenv_Pre_Key_Found,
+  CStdlibReqGetenv_Pre_Key_NotFound,
+  CStdlibReqGetenv_Pre_Key_NA
+} CStdlibReqGetenv_Pre_Key;
+
+typedef enum {
+  CStdlibReqGetenv_Pre_EqualsSign_No,
+  CStdlibReqGetenv_Pre_EqualsSign_Yes,
+  CStdlibReqGetenv_Pre_EqualsSign_NA
+} CStdlibReqGetenv_Pre_EqualsSign;
 
 typedef enum {
   CStdlibReqGetenv_Post_Result_Value,
@@ -86,7 +91,8 @@ typedef enum {
 typedef struct {
   uint8_t Skip : 1;
   uint8_t Pre_Environ_NA : 1;
-  uint8_t Pre_Name_NA : 1;
+  uint8_t Pre_Key_NA : 1;
+  uint8_t Pre_EqualsSign_NA : 1;
   uint8_t Post_Result : 2;
   uint8_t Post_Environment : 1;
   uint8_t Post_Errno : 1;
@@ -97,9 +103,20 @@ typedef struct {
  */
 typedef struct {
   /**
+   * @brief This member specifies the search name.
+   */
+  const char *key;
+
+  /**
    * @brief This member specifies the `name` parameter value.
    */
   const char *name;
+
+  /**
+   * @brief This member provides the storage of a name which contains an equals
+   *   sign.
+   */
+  char name_with_value[ 16 ];
 
   /**
    * @brief This member contains the return value.
@@ -107,7 +124,7 @@ typedef struct {
   char *retval;
 
   /**
-   * @brief This member specifies the kind of the array which `environ`
+   * @brief This member specifies the kind of the array which environ
    *   references.
    */
   int kind;
@@ -124,14 +141,13 @@ typedef struct {
   char *expected;
 
   /**
-   * @brief This member contains the value which the variable `environ` has
-   *   during the call.
+   * @brief This member contains the value which environ has during the call.
    */
   char **environ_value;
 
   /**
-   * @brief This member contains the value which the variable `environ` had
-   *   before the test case.
+   * @brief This member contains the value which environ had before the test
+   *   case.
    */
   char **saved_environ;
 
@@ -168,12 +184,12 @@ typedef struct {
      * @brief This member defines the pre-condition indices for the next
      *   action.
      */
-    size_t pci[ 2 ];
+    size_t pci[ 3 ];
 
     /**
      * @brief This member defines the pre-condition states for the next action.
      */
-    size_t pcs[ 2 ];
+    size_t pcs[ 3 ];
 
     /**
      * @brief This member defines the representative index for the next action.
@@ -189,7 +205,7 @@ typedef struct {
     /**
      * @brief This member records the representatives which ran.
      */
-    bool rep_ran[ 16 ];
+    bool rep_ran[ 20 ];
 
     /**
      * @brief If this member is true, then the test action loop is executed.
@@ -219,12 +235,11 @@ static CStdlibReqGetenv_Context CStdlibReqGetenv_Instance;
 static const char *const CStdlibReqGetenv_PreDesc_Environ[] =
   { "Null", "Empty", "Entries", "NA" };
 
-static const char *const CStdlibReqGetenv_PreDesc_Name[] = {
+static const char *const CStdlibReqGetenv_PreDesc_Key[] = {
   "FoundMatch",
   "FoundEmptyValue",
   "FoundDuplicate",
   "FoundEmptyName",
-  "Assign",
   "NotFoundAbsent",
   "NotFoundMismatch",
   "NotFoundPrefix",
@@ -234,34 +249,50 @@ static const char *const CStdlibReqGetenv_PreDesc_Name[] = {
   "NA"
 };
 
-static const char *const *const CStdlibReqGetenv_PreDesc[] =
-  { CStdlibReqGetenv_PreDesc_Environ, CStdlibReqGetenv_PreDesc_Name, NULL };
+static const char *const CStdlibReqGetenv_PreDesc_EqualsSign[] =
+  { "No", "YesValue", "YesEmptyValue", "YesSecondEqualsSign", "NA" };
+
+static const char *const *const CStdlibReqGetenv_PreDesc[] = {
+  CStdlibReqGetenv_PreDesc_Environ,
+  CStdlibReqGetenv_PreDesc_Key,
+  CStdlibReqGetenv_PreDesc_EqualsSign,
+  NULL
+};
 
 typedef enum {
-  CStdlibReqGetenv_Pre_Name_Found_Match,
-  CStdlibReqGetenv_Pre_Name_Found_EmptyValue,
-  CStdlibReqGetenv_Pre_Name_Found_Duplicate,
-  CStdlibReqGetenv_Pre_Name_Found_EmptyName
-} CStdlibReqGetenv_Pre_Name_Found_Rep;
+  CStdlibReqGetenv_Pre_Key_Found_Match,
+  CStdlibReqGetenv_Pre_Key_Found_EmptyValue,
+  CStdlibReqGetenv_Pre_Key_Found_Duplicate,
+  CStdlibReqGetenv_Pre_Key_Found_EmptyName
+} CStdlibReqGetenv_Pre_Key_Found_Rep;
 
 typedef enum {
-  CStdlibReqGetenv_Pre_Name_NotFound_Absent,
-  CStdlibReqGetenv_Pre_Name_NotFound_Mismatch,
-  CStdlibReqGetenv_Pre_Name_NotFound_Prefix,
-  CStdlibReqGetenv_Pre_Name_NotFound_Longer,
-  CStdlibReqGetenv_Pre_Name_NotFound_NoEquals,
-  CStdlibReqGetenv_Pre_Name_NotFound_Unterminated
-} CStdlibReqGetenv_Pre_Name_NotFound_Rep;
+  CStdlibReqGetenv_Pre_Key_NotFound_Absent,
+  CStdlibReqGetenv_Pre_Key_NotFound_Mismatch,
+  CStdlibReqGetenv_Pre_Key_NotFound_Prefix,
+  CStdlibReqGetenv_Pre_Key_NotFound_Longer,
+  CStdlibReqGetenv_Pre_Key_NotFound_NoEquals,
+  CStdlibReqGetenv_Pre_Key_NotFound_Unterminated
+} CStdlibReqGetenv_Pre_Key_NotFound_Rep;
+
+typedef enum {
+  CStdlibReqGetenv_Pre_EqualsSign_Yes_Value,
+  CStdlibReqGetenv_Pre_EqualsSign_Yes_EmptyValue,
+  CStdlibReqGetenv_Pre_EqualsSign_Yes_SecondEqualsSign
+} CStdlibReqGetenv_Pre_EqualsSign_Yes_Rep;
 
 static const uint8_t CStdlibReqGetenv_PreRepOffset_Environ[] =
   { 0, 1, 2, 3, 4 };
 
-static const uint8_t CStdlibReqGetenv_PreRepOffset_Name[] =
-  { 0, 4, 5, 11, 12 };
+static const uint8_t CStdlibReqGetenv_PreRepOffset_Key[] = { 0, 4, 10, 11 };
+
+static const uint8_t CStdlibReqGetenv_PreRepOffset_EqualsSign[] =
+  { 0, 1, 4, 5 };
 
 static const uint8_t *const CStdlibReqGetenv_PreRepOffset[] = {
   CStdlibReqGetenv_PreRepOffset_Environ,
-  CStdlibReqGetenv_PreRepOffset_Name
+  CStdlibReqGetenv_PreRepOffset_Key,
+  CStdlibReqGetenv_PreRepOffset_EqualsSign
 };
 
 static size_t CStdlibReqGetenv_GetRepresentativeCountOf(
@@ -278,17 +309,51 @@ static size_t CStdlibReqGetenv_GetRepresentativeCountOf(
   return offsets[ state + 1 ] - offsets[ state ];
 }
 
+static size_t CStdlibReqGetenv_GetProductCount_0(
+  const CStdlibReqGetenv_Context *ctx
+)
+{
+  return CStdlibReqGetenv_GetRepresentativeCountOf( ctx, 1 ) *
+         CStdlibReqGetenv_GetRepresentativeCountOf( ctx, 2 );
+}
+
 static size_t CStdlibReqGetenv_GetRepresentative(
   const CStdlibReqGetenv_Context *ctx,
   size_t                          index
 )
 {
+  size_t rep;
   size_t count;
+
+  rep = ctx->Map.rep;
+
+  switch ( index ) {
+    case 1:
+      count = CStdlibReqGetenv_GetProductCount_0( ctx );
+
+      if ( rep >= count ) {
+        rep = count - 1;
+      }
+
+      return rep / CStdlibReqGetenv_GetRepresentativeCountOf( ctx, 2 );
+
+    case 2:
+      count = CStdlibReqGetenv_GetProductCount_0( ctx );
+
+      if ( rep >= count ) {
+        rep = count - 1;
+      }
+
+      return rep % CStdlibReqGetenv_GetRepresentativeCountOf( ctx, 2 );
+
+    default:
+      break;
+  }
 
   count = CStdlibReqGetenv_GetRepresentativeCountOf( ctx, index );
 
-  if ( ctx->Map.rep < count ) {
-    return ctx->Map.rep;
+  if ( rep < count ) {
+    return rep;
   }
 
   return count - 1;
@@ -303,7 +368,7 @@ static size_t CStdlibReqGetenv_GetRepresentativeCount(
 
   count = 1;
 
-  for ( i = 0; i < 2; ++i ) {
+  for ( i = 0; i < 3; ++i ) {
     size_t count_of_condition;
 
     count_of_condition = CStdlibReqGetenv_GetRepresentativeCountOf( ctx, i );
@@ -313,32 +378,46 @@ static size_t CStdlibReqGetenv_GetRepresentativeCount(
     }
   }
 
+  if ( CStdlibReqGetenv_GetProductCount_0( ctx ) > count ) {
+    count = CStdlibReqGetenv_GetProductCount_0( ctx );
+  }
+
   return count;
 }
 
-static CStdlibReqGetenv_Pre_Name_Found_Rep
-CStdlibReqGetenv_Pre_Name_Found_GetRepresentative(
+static CStdlibReqGetenv_Pre_Key_Found_Rep
+CStdlibReqGetenv_Pre_Key_Found_GetRepresentative(
   const CStdlibReqGetenv_Context *ctx
 )
 {
   return (
-    CStdlibReqGetenv_Pre_Name_Found_Rep
+    CStdlibReqGetenv_Pre_Key_Found_Rep
   ) CStdlibReqGetenv_GetRepresentative( ctx, 1 );
 }
 
-static CStdlibReqGetenv_Pre_Name_NotFound_Rep
-CStdlibReqGetenv_Pre_Name_NotFound_GetRepresentative(
+static CStdlibReqGetenv_Pre_Key_NotFound_Rep
+CStdlibReqGetenv_Pre_Key_NotFound_GetRepresentative(
   const CStdlibReqGetenv_Context *ctx
 )
 {
   return (
-    CStdlibReqGetenv_Pre_Name_NotFound_Rep
+    CStdlibReqGetenv_Pre_Key_NotFound_Rep
   ) CStdlibReqGetenv_GetRepresentative( ctx, 1 );
 }
 
-static const uint8_t CStdlibReqGetenv_PreRepBase[] = { 0, 4 };
+static CStdlibReqGetenv_Pre_EqualsSign_Yes_Rep
+CStdlibReqGetenv_Pre_EqualsSign_Yes_GetRepresentative(
+  const CStdlibReqGetenv_Context *ctx
+)
+{
+  return (
+    CStdlibReqGetenv_Pre_EqualsSign_Yes_Rep
+  ) CStdlibReqGetenv_GetRepresentative( ctx, 2 );
+}
 
-static const uint8_t CStdlibReqGetenv_PreRepStates[] = { 3, 3 };
+static const uint8_t CStdlibReqGetenv_PreRepBase[] = { 0, 4, 15 };
+
+static const uint8_t CStdlibReqGetenv_PreRepStates[] = { 3, 2, 2 };
 
 static void CStdlibReqGetenv_ResetRepresentatives(
   CStdlibReqGetenv_Context *ctx
@@ -346,7 +425,7 @@ static void CStdlibReqGetenv_ResetRepresentatives(
 {
   size_t i;
 
-  for ( i = 0; i < 16; ++i ) {
+  for ( i = 0; i < 20; ++i ) {
     ctx->Map.rep_ran[ i ] = false;
   }
 }
@@ -361,7 +440,7 @@ static void CStdlibReqGetenv_MarkRepresentatives(
     return;
   }
 
-  for ( i = 0; i < 2; ++i ) {
+  for ( i = 0; i < 3; ++i ) {
     size_t rep;
 
     rep = CStdlibReqGetenv_PreRepBase[ i ] +
@@ -377,7 +456,7 @@ static void CStdlibReqGetenv_CheckRepresentatives(
 {
   size_t i;
 
-  for ( i = 0; i < 2; ++i ) {
+  for ( i = 0; i < 3; ++i ) {
     const uint8_t *offsets;
     const bool    *ran;
     size_t         state;
@@ -427,6 +506,19 @@ static const char entries[ ENTRY_COUNT ][ 16 ] = {
   "=x"
 };
 
+static void AppendValue( Context *ctx, const char *value )
+{
+  size_t n;
+  size_t m;
+
+  n = strlen( ctx->key );
+  m = strlen( value ) + 1;
+  T_quiet_lt_sz( n + m, sizeof( ctx->name_with_value ) );
+  memcpy( ctx->name_with_value, ctx->key, n );
+  memcpy( &ctx->name_with_value[ n ], value, m );
+  ctx->name = ctx->name_with_value;
+}
+
 static void Arrange( Context *ctx )
 {
   size_t i;
@@ -470,7 +562,7 @@ static void CStdlibReqGetenv_Pre_Environ_Prepare(
   switch ( state ) {
     case CStdlibReqGetenv_Pre_Environ_Null: {
       /*
-       * While the variable `environ` is a null pointer.
+       * While environ is NULL.
        */
       ctx->kind = ENVIRON_NULL;
       break;
@@ -478,8 +570,7 @@ static void CStdlibReqGetenv_Pre_Environ_Prepare(
 
     case CStdlibReqGetenv_Pre_Environ_Empty: {
       /*
-       * While the variable `environ` references an array which contains only a
-       * null pointer.
+       * While environ references an array which contains only a NULL pointer.
        */
       ctx->kind = ENVIRON_EMPTY;
       break;
@@ -487,9 +578,9 @@ static void CStdlibReqGetenv_Pre_Environ_Prepare(
 
     case CStdlibReqGetenv_Pre_Environ_Entries: {
       /*
-       * While the variable `environ` references an array of the pointers to
-       * the strings `ALPHA=one`, `BETA=`, `GAMMA=two`, `DELTA`, `GAMMA=three`,
-       * `EPSILONX=four`, `ZE=five` and `=x`, in this order, followed by a null
+       * While environ references an array of the pointers to the strings
+       * `ALPHA=one`, `BETA=`, `GAMMA=two`, `DELTA`, `GAMMA=three`,
+       * `EPSILONX=four`, `ZE=five` and `=x`, in this order, followed by a NULL
        * pointer.
        */
       ctx->kind = ENVIRON_ENTRIES;
@@ -501,39 +592,38 @@ static void CStdlibReqGetenv_Pre_Environ_Prepare(
   }
 }
 
-static void CStdlibReqGetenv_Pre_Name_Prepare(
+static void CStdlibReqGetenv_Pre_Key_Prepare(
   CStdlibReqGetenv_Context *ctx,
-  CStdlibReqGetenv_Pre_Name state
+  CStdlibReqGetenv_Pre_Key  state
 )
 {
   switch ( state ) {
-    case CStdlibReqGetenv_Pre_Name_Found: {
+    case CStdlibReqGetenv_Pre_Key_Found: {
       /*
-       * While the array which `environ` references contains an entry which
-       * begins with the name specified by the `name` parameter followed by an
-       * equals sign, while the name contains no equals sign.
+       * While the array referenced by environ contains an entry whose entry
+       * name is equal to the search name.
        */
-      switch ( CStdlibReqGetenv_Pre_Name_Found_GetRepresentative( ctx ) ) {
-        case CStdlibReqGetenv_Pre_Name_Found_Match: {
-          ctx->name = "ALPHA";
+      switch ( CStdlibReqGetenv_Pre_Key_Found_GetRepresentative( ctx ) ) {
+        case CStdlibReqGetenv_Pre_Key_Found_Match: {
+          ctx->key = "ALPHA";
           ctx->expected_entry = 0;
           break;
         }
 
-        case CStdlibReqGetenv_Pre_Name_Found_EmptyValue: {
-          ctx->name = "BETA";
+        case CStdlibReqGetenv_Pre_Key_Found_EmptyValue: {
+          ctx->key = "BETA";
           ctx->expected_entry = 1;
           break;
         }
 
-        case CStdlibReqGetenv_Pre_Name_Found_Duplicate: {
-          ctx->name = "GAMMA";
+        case CStdlibReqGetenv_Pre_Key_Found_Duplicate: {
+          ctx->key = "GAMMA";
           ctx->expected_entry = 2;
           break;
         }
 
-        case CStdlibReqGetenv_Pre_Name_Found_EmptyName: {
-          ctx->name = "";
+        case CStdlibReqGetenv_Pre_Key_Found_EmptyName: {
+          ctx->key = "";
           ctx->expected_entry = 7;
           break;
         }
@@ -541,57 +631,44 @@ static void CStdlibReqGetenv_Pre_Name_Prepare(
       break;
     }
 
-    case CStdlibReqGetenv_Pre_Name_Assign: {
+    case CStdlibReqGetenv_Pre_Key_NotFound: {
       /*
-       * While the string referenced by the `name` parameter contains an equals
-       * sign, and its characters before the first equals sign are equal to the
-       * characters before the first equals sign of exactly one environment
-       * entry.
+       * While the array referenced by environ contains no entry whose entry
+       * name is equal to the search name.
        */
-      ctx->name = "ALPHA=other";
-      ctx->expected_entry = 0;
-      break;
-    }
-
-    case CStdlibReqGetenv_Pre_Name_NotFound: {
-      /*
-       * While the array which `environ` references contains no entry which
-       * begins with the name specified by the `name` parameter followed by an
-       * equals sign, while the name contains no equals sign.
-       */
-      switch ( CStdlibReqGetenv_Pre_Name_NotFound_GetRepresentative( ctx ) ) {
-        case CStdlibReqGetenv_Pre_Name_NotFound_Absent: {
-          ctx->name = "XLPHA";
+      switch ( CStdlibReqGetenv_Pre_Key_NotFound_GetRepresentative( ctx ) ) {
+        case CStdlibReqGetenv_Pre_Key_NotFound_Absent: {
+          ctx->key = "XLPHA";
           ctx->expected_entry = NO_ENTRY;
           break;
         }
 
-        case CStdlibReqGetenv_Pre_Name_NotFound_Mismatch: {
-          ctx->name = "ALPHB";
+        case CStdlibReqGetenv_Pre_Key_NotFound_Mismatch: {
+          ctx->key = "ALPHB";
           ctx->expected_entry = NO_ENTRY;
           break;
         }
 
-        case CStdlibReqGetenv_Pre_Name_NotFound_Prefix: {
-          ctx->name = "EPSILON";
+        case CStdlibReqGetenv_Pre_Key_NotFound_Prefix: {
+          ctx->key = "EPSILON";
           ctx->expected_entry = NO_ENTRY;
           break;
         }
 
-        case CStdlibReqGetenv_Pre_Name_NotFound_Longer: {
-          ctx->name = "ZEE";
+        case CStdlibReqGetenv_Pre_Key_NotFound_Longer: {
+          ctx->key = "ZEE";
           ctx->expected_entry = NO_ENTRY;
           break;
         }
 
-        case CStdlibReqGetenv_Pre_Name_NotFound_NoEquals: {
-          ctx->name = "DELTA";
+        case CStdlibReqGetenv_Pre_Key_NotFound_NoEquals: {
+          ctx->key = "DELTA";
           ctx->expected_entry = NO_ENTRY;
           break;
         }
 
-        case CStdlibReqGetenv_Pre_Name_NotFound_Unterminated: {
-          ctx->name = "DELTAS";
+        case CStdlibReqGetenv_Pre_Key_NotFound_Unterminated: {
+          ctx->key = "DELTAS";
           ctx->expected_entry = NO_ENTRY;
           break;
         }
@@ -599,7 +676,51 @@ static void CStdlibReqGetenv_Pre_Name_Prepare(
       break;
     }
 
-    case CStdlibReqGetenv_Pre_Name_NA:
+    case CStdlibReqGetenv_Pre_Key_NA:
+      break;
+  }
+}
+
+static void CStdlibReqGetenv_Pre_EqualsSign_Prepare(
+  CStdlibReqGetenv_Context       *ctx,
+  CStdlibReqGetenv_Pre_EqualsSign state
+)
+{
+  switch ( state ) {
+    case CStdlibReqGetenv_Pre_EqualsSign_No: {
+      /*
+       * While the string referenced by the `name` parameter contains no equals
+       * sign.
+       */
+      ctx->name = ctx->key;
+      break;
+    }
+
+    case CStdlibReqGetenv_Pre_EqualsSign_Yes: {
+      /*
+       * While the string referenced by the `name` parameter contains an equals
+       * sign.
+       */
+      switch ( CStdlibReqGetenv_Pre_EqualsSign_Yes_GetRepresentative( ctx ) ) {
+        case CStdlibReqGetenv_Pre_EqualsSign_Yes_Value: {
+          AppendValue( ctx, "=other" );
+          break;
+        }
+
+        case CStdlibReqGetenv_Pre_EqualsSign_Yes_EmptyValue: {
+          AppendValue( ctx, "=" );
+          break;
+        }
+
+        case CStdlibReqGetenv_Pre_EqualsSign_Yes_SecondEqualsSign: {
+          AppendValue( ctx, "=a=b" );
+          break;
+        }
+      }
+      break;
+    }
+
+    case CStdlibReqGetenv_Pre_EqualsSign_NA:
       break;
   }
 }
@@ -613,10 +734,8 @@ static void CStdlibReqGetenv_Post_Result_Check(
     case CStdlibReqGetenv_Post_Result_Value: {
       /*
        * The return value of getenv() shall be the address of the character
-       * which follows the first equals sign of the first environment entry
-       * which contains an equals sign and whose characters before its first
-       * equals sign are equal to the characters of the string referenced by
-       * the `name` parameter before its first equals sign.
+       * which follows the first equals sign of the first entry of the array
+       * referenced by environ whose entry name is equal to the search name.
        */
       T_not_null( ctx->retval );
       T_eq_ptr( ctx->retval, ctx->expected );
@@ -644,7 +763,8 @@ static void CStdlibReqGetenv_Post_Environment_Check(
   switch ( state ) {
     case CStdlibReqGetenv_Post_Environment_Nop: {
       /*
-       * The environment shall not be modified.
+       * The environ variable and the objects which it references shall not be
+       * modified.
        */
       T_eq_ptr( environ, ctx->environ_value );
       T_eq_mem( ctx->env, ctx->env_before, sizeof( ctx->env ) );
@@ -692,6 +812,7 @@ static void CStdlibReqGetenv_Setup_Wrap( void *arg )
 
 static void CStdlibReqGetenv_Prepare( CStdlibReqGetenv_Context *ctx )
 {
+  ctx->key = "ALPHA";
   ctx->name = "ALPHA";
   ctx->kind = ENVIRON_NULL;
   ctx->expected_entry = NO_ENTRY;
@@ -718,26 +839,26 @@ static void CStdlibReqGetenv_Cleanup( CStdlibReqGetenv_Context *ctx )
 
 static const CStdlibReqGetenv_Entry
 CStdlibReqGetenv_Entries[] = {
-  { 1, 0, 0, CStdlibReqGetenv_Post_Result_NA,
+  { 1, 0, 0, 0, CStdlibReqGetenv_Post_Result_NA,
     CStdlibReqGetenv_Post_Environment_NA, CStdlibReqGetenv_Post_Errno_NA },
-  { 0, 0, 1, CStdlibReqGetenv_Post_Result_Null,
+  { 0, 0, 1, 1, CStdlibReqGetenv_Post_Result_Null,
     CStdlibReqGetenv_Post_Environment_Nop, CStdlibReqGetenv_Post_Errno_Nop },
-  { 0, 0, 0, CStdlibReqGetenv_Post_Result_Value,
+  { 0, 0, 0, 0, CStdlibReqGetenv_Post_Result_Null,
+    CStdlibReqGetenv_Post_Environment_Nop, CStdlibReqGetenv_Post_Errno_Nop },
+  { 0, 0, 0, 0, CStdlibReqGetenv_Post_Result_Value,
     CStdlibReqGetenv_Post_Environment_Nop, CStdlibReqGetenv_Post_Errno_Nop },
 #if defined(RTEMS_QUAL)
-  { 0, 0, 0, CStdlibReqGetenv_Post_Result_Value,
-    CStdlibReqGetenv_Post_Environment_Nop, CStdlibReqGetenv_Post_Errno_Nop },
-#else
-  { 0, 0, 0, CStdlibReqGetenv_Post_Result_Null,
-    CStdlibReqGetenv_Post_Environment_Nop, CStdlibReqGetenv_Post_Errno_Nop },
-#endif
-  { 0, 0, 0, CStdlibReqGetenv_Post_Result_Null,
+  { 0, 0, 0, 0, CStdlibReqGetenv_Post_Result_Value,
     CStdlibReqGetenv_Post_Environment_Nop, CStdlibReqGetenv_Post_Errno_Nop }
+#else
+  { 0, 0, 0, 0, CStdlibReqGetenv_Post_Result_Null,
+    CStdlibReqGetenv_Post_Environment_Nop, CStdlibReqGetenv_Post_Errno_Nop }
+#endif
 };
 
 static const uint8_t
 CStdlibReqGetenv_Map[] = {
-  1, 0, 0, 1, 0, 0, 2, 3, 4
+  1, 0, 0, 0, 1, 0, 0, 0, 3, 4, 2, 2
 };
 
 /* clang-format on */
@@ -749,10 +870,10 @@ static size_t CStdlibReqGetenv_Scope( void *arg, char *buf, size_t n )
   ctx = arg;
 
   if ( ctx->Map.in_action_loop ) {
-    size_t pcd[ 2 ];
+    size_t pcd[ 3 ];
     size_t i;
 
-    for ( i = 0; i < 2; ++i ) {
+    for ( i = 0; i < 3; ++i ) {
       pcd[ i ] = CStdlibReqGetenv_PreRepOffset[ i ][ ctx->Map.pcs[ i ] ] +
                  CStdlibReqGetenv_GetRepresentative( ctx, i );
     }
@@ -788,17 +909,24 @@ static void CStdlibReqGetenv_SetPreConditionStates(
 {
   ctx->Map.pcs[ 0 ] = ctx->Map.pci[ 0 ];
 
-  if ( ctx->Map.entry.Pre_Name_NA ) {
-    ctx->Map.pcs[ 1 ] = CStdlibReqGetenv_Pre_Name_NA;
+  if ( ctx->Map.entry.Pre_Key_NA ) {
+    ctx->Map.pcs[ 1 ] = CStdlibReqGetenv_Pre_Key_NA;
   } else {
     ctx->Map.pcs[ 1 ] = ctx->Map.pci[ 1 ];
+  }
+
+  if ( ctx->Map.entry.Pre_EqualsSign_NA ) {
+    ctx->Map.pcs[ 2 ] = CStdlibReqGetenv_Pre_EqualsSign_NA;
+  } else {
+    ctx->Map.pcs[ 2 ] = ctx->Map.pci[ 2 ];
   }
 }
 
 static void CStdlibReqGetenv_TestVariant( CStdlibReqGetenv_Context *ctx )
 {
   CStdlibReqGetenv_Pre_Environ_Prepare( ctx, ctx->Map.pcs[ 0 ] );
-  CStdlibReqGetenv_Pre_Name_Prepare( ctx, ctx->Map.pcs[ 1 ] );
+  CStdlibReqGetenv_Pre_Key_Prepare( ctx, ctx->Map.pcs[ 1 ] );
+  CStdlibReqGetenv_Pre_EqualsSign_Prepare( ctx, ctx->Map.pcs[ 2 ] );
 
   if ( ctx->Map.skip_rep ) {
     return;
@@ -831,29 +959,35 @@ T_TEST_CASE_FIXTURE( CStdlibReqGetenv, &CStdlibReqGetenv_Fixture )
     ++ctx->Map.pci[ 0 ]
   ) {
     for (
-      ctx->Map.pci[ 1 ] = CStdlibReqGetenv_Pre_Name_Found;
-      ctx->Map.pci[ 1 ] < CStdlibReqGetenv_Pre_Name_NA;
+      ctx->Map.pci[ 1 ] = CStdlibReqGetenv_Pre_Key_Found;
+      ctx->Map.pci[ 1 ] < CStdlibReqGetenv_Pre_Key_NA;
       ++ctx->Map.pci[ 1 ]
     ) {
-      ctx->Map.entry = CStdlibReqGetenv_PopEntry( ctx );
-
-      if ( ctx->Map.entry.Skip ) {
-        continue;
-      }
-
-      CStdlibReqGetenv_SetPreConditionStates( ctx );
-
       for (
-        ctx->Map.rep = 0;
-        ctx->Map.rep < CStdlibReqGetenv_GetRepresentativeCount( ctx );
-        ++ctx->Map.rep
+        ctx->Map.pci[ 2 ] = CStdlibReqGetenv_Pre_EqualsSign_No;
+        ctx->Map.pci[ 2 ] < CStdlibReqGetenv_Pre_EqualsSign_NA;
+        ++ctx->Map.pci[ 2 ]
       ) {
-        ctx->Map.skip_rep = false;
-        CStdlibReqGetenv_Prepare( ctx );
-        CStdlibReqGetenv_TestVariant( ctx );
-        CStdlibReqGetenv_Cleanup( ctx );
+        ctx->Map.entry = CStdlibReqGetenv_PopEntry( ctx );
 
-        CStdlibReqGetenv_MarkRepresentatives( ctx );
+        if ( ctx->Map.entry.Skip ) {
+          continue;
+        }
+
+        CStdlibReqGetenv_SetPreConditionStates( ctx );
+
+        for (
+          ctx->Map.rep = 0;
+          ctx->Map.rep < CStdlibReqGetenv_GetRepresentativeCount( ctx );
+          ++ctx->Map.rep
+        ) {
+          ctx->Map.skip_rep = false;
+          CStdlibReqGetenv_Prepare( ctx );
+          CStdlibReqGetenv_TestVariant( ctx );
+          CStdlibReqGetenv_Cleanup( ctx );
+
+          CStdlibReqGetenv_MarkRepresentatives( ctx );
+        }
       }
     }
   }

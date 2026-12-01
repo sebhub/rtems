@@ -410,8 +410,8 @@ static void CUnistdReqSysconf_Pre_Name_Prepare(
 
     case CUnistdReqSysconf_Pre_Name_Invalid: {
       /*
-       * While the `name` parameter is not equal to _SC_CLK_TCK, _SC_OPEN_MAX,
-       * _SC_GETPW_R_SIZE_MAX, _SC_PAGESIZE, _SC_SYMLOOP_MAX,
+       * While the `name` parameter is not equal to any of _SC_CLK_TCK,
+       * _SC_OPEN_MAX, _SC_GETPW_R_SIZE_MAX, _SC_PAGESIZE, _SC_SYMLOOP_MAX,
        * _SC_NPROCESSORS_CONF, _SC_NPROCESSORS_ONLN, or _SC_POSIX_26_VERSION.
        */
       switch ( CUnistdReqSysconf_Pre_Name_Invalid_GetRepresentative( ctx ) ) {
@@ -479,7 +479,7 @@ static void CUnistdReqSysconf_Post_Value_Check(
 
     case CUnistdReqSysconf_Post_Value_GetpwRSize: {
       /*
-       * The return value of sysconf() shall be equal to 1024.
+       * The return value of sysconf() shall be equal to 1024\.
        */
       T_eq_long( ctx->value, 1024 );
       break;
@@ -487,7 +487,7 @@ static void CUnistdReqSysconf_Post_Value_Check(
 
     case CUnistdReqSysconf_Post_Value_PageSize: {
       /*
-       * The return value of sysconf() shall be equal to 4096.
+       * The return value of sysconf() shall be equal to 4096\.
        */
       T_eq_long( ctx->value, 4096 );
       break;
@@ -495,7 +495,7 @@ static void CUnistdReqSysconf_Post_Value_Check(
 
     case CUnistdReqSysconf_Post_Value_SymloopMax: {
       /*
-       * The return value of sysconf() shall be equal to 32.
+       * The return value of sysconf() shall be equal to 32\.
        */
       T_eq_long( ctx->value, 32 );
       break;
@@ -524,7 +524,7 @@ static void CUnistdReqSysconf_Post_Value_Check(
        * The return value of sysconf() shall be equal to the value of
        * _POSIX_26_VERSION.
        */
-      T_eq_long( ctx->value, 200312 );
+      T_eq_long( ctx->value, _POSIX_26_VERSION );
       break;
     }
 
@@ -549,7 +549,7 @@ static void CUnistdReqSysconf_Post_Errno_Check(
   switch ( state ) {
     case CUnistdReqSysconf_Post_Errno_Nop: {
       /*
-       * The value of errno shall not be changed by the sysconf() call.
+       * The value of errno shall not be modified.
        */
       T_eq_int( ctx->errno_value, -1 );
       break;
