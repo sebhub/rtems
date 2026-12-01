@@ -6,6 +6,8 @@ functional-type: action
 links:
 - role: interface-function
   uid: ../if/sysconf
+- role: reference
+  uid: /ref/std/posix-2024/sysconf
 post-conditions:
 - name: Value
   states:
@@ -13,52 +15,56 @@ post-conditions:
     test-code: |
       T_eq_long( ctx->value, 1000000 / TEST_MICROSECONDS_PER_TICK );
     text: |
-      The return value of ${../if/sysconf:/name} shall be equal to the number of
-      ${/glossary/clock-tick:/plural} per second.
+      The ${/glossary/returnvalue:/term} of ${../if/sysconf:/name} shall be equal to
+      the number of ${/glossary/clock-tick:/plural} per second.
   - name: FileDescriptors
     test-code: |
       T_eq_long( ctx->value, 0 );
     text: |
-      The return value of ${../if/sysconf:/name} shall be equal to the value of
-      ${/acfg/if/max-file-descriptors:/name}.
+      The ${/glossary/returnvalue:/term} of ${../if/sysconf:/name} shall be equal to
+      the value of ${/acfg/if/max-file-descriptors:/name}.
   - name: GetpwRSize
     test-code: |
       T_eq_long( ctx->value, 1024 );
     text: |
-      The return value of ${../if/sysconf:/name} shall be equal to 1024.
+      The ${/glossary/returnvalue:/term} of ${../if/sysconf:/name} shall be equal to
+      1024\.
   - name: PageSize
     test-code: |
       T_eq_long( ctx->value, 4096 );
     text: |
-      The return value of ${../if/sysconf:/name} shall be equal to 4096.
+      The ${/glossary/returnvalue:/term} of ${../if/sysconf:/name} shall be equal to
+      4096\.
   - name: SymloopMax
     test-code: |
       T_eq_long( ctx->value, 32 );
     text: |
-      The return value of ${../if/sysconf:/name} shall be equal to 32.
+      The ${/glossary/returnvalue:/term} of ${../if/sysconf:/name} shall be equal to
+      32\.
   - name: ConfiguredProcessors
     test-code: |
       T_eq_long( ctx->value, CONFIGURED_PROCESSORS );
     text: |
-      The return value of ${../if/sysconf:/name} shall be equal to the maximum number
-      of processors of the application configuration.
+      The ${/glossary/returnvalue:/term} of ${../if/sysconf:/name} shall be equal to
+      the maximum number of processors of the application configuration.
   - name: OnlineProcessors
     test-code: |
       T_eq_long( ctx->value, (long) rtems_scheduler_get_processor_maximum() );
     text: |
-      The return value of ${../if/sysconf:/name} shall be equal to the number of
-      processors which the system uses.
+      The ${/glossary/returnvalue:/term} of ${../if/sysconf:/name} shall be equal to
+      the number of processors which the system uses.
   - name: Posix26Version
     test-code: |
-      T_eq_long( ctx->value, 200312 );
+      T_eq_long( ctx->value, _POSIX_26_VERSION );
     text: |
-      The return value of ${../if/sysconf:/name} shall be equal to the value of
-      ${../if/posix-26-version:/name}.
+      The ${/glossary/returnvalue:/term} of ${../if/sysconf:/name} shall be equal to
+      the value of ${../if/posix-26-version:/name}.
   - name: MinusOne
     test-code: |
       T_eq_long( ctx->value, -1 );
     text: |
-      The return value of ${../if/sysconf:/name} shall be equal to minus one.
+      The ${/glossary/returnvalue:/term} of ${../if/sysconf:/name} shall be equal to
+      minus one.
   test-epilogue: null
   test-prologue: null
 - name: Errno
@@ -67,8 +73,7 @@ post-conditions:
     test-code: |
       T_eq_int( ctx->errno_value, -1 );
     text: |
-      The value of ${/c/errno/if/errno:/name} shall not be changed by the
-      ${../if/sysconf:/name} call.
+      The value of ${/c/errno/if/errno:/name} shall not be modified.
   - name: EINVAL
     test-code: |
       T_eq_int( ctx->errno_value, EINVAL );
@@ -150,7 +155,7 @@ pre-conditions:
         ctx->name = INT_MAX;
     test-code: null
     text: |
-      While the ${../if/sysconf:/params[0]/name} parameter is not equal to
+      While the ${../if/sysconf:/params[0]/name} parameter is not equal to any of
       ${../if/sc-clk-tck:/name}, ${../if/sc-open-max:/name},
       ${../if/sc-getpw-r-size-max:/name}, ${../if/sc-pagesize:/name},
       ${../if/sc-symloop-max:/name}, ${../if/sc-nprocessors-conf:/name},
@@ -172,9 +177,12 @@ rationale: |
   file descriptors configured, the definition of the number of file descriptors
   comes from the pre-qualified library.
 
-  The page size is the same for each architecture. The value of
-  ${../if/sc-symloop-max:/name} is the limit of symbolic links which the file
-  system follows in a path.
+  The implementation defines the values for ${../if/sc-getpw-r-size-max:/name},
+  ${../if/sc-pagesize:/name} and ${../if/sc-symloop-max:/name}.
+  ${/ref/std/posix-2024/sysconf:/name} defines no value for them. The page size
+  comes from `PAGE_SHIFT` of `<machine/param.h>`, which is the same for each
+  architecture. The value of ${../if/sc-symloop-max:/name} is the limit of
+  symbolic links which the file system follows in a path.
 
   The state Invalid holds each value which is not one of the supported names. It
   takes the minimum and maximum value of type int, the value -1 below the names,
