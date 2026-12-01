@@ -27,6 +27,16 @@ links:
   uid: /ref/std/c23/strtol
 - role: reference
   uid: /ref/std/posix-2024/strtol
+- description: |
+    The ${.:/params[2]/name} parameter is less than zero, equal to one, or greater
+    than 36.
+  role: errno
+  uid: /c/errno/if/einval
+- description: |
+    The digits of the ${../glossary/subject-sequence:/term} express a value which
+    is outside the range of the return type.
+  role: errno
+  uid: /c/errno/if/erange
 name: strtol
 notes: |
   See ${/ref/std/c23/strtol:/name}.
