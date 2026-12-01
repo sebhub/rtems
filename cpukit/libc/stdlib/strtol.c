@@ -148,6 +148,10 @@ strtol (const char *__restrict nptr, char **__restrict endptr, int base)
 	register int neg = 0, any, cutlim;
 
 	if (base < 0 || base == 1 || base > 36) {
+#ifdef __rtems__
+		if (endptr != NULL)
+			*endptr = (char *)nptr;
+#endif /* __rtems__ */
 		errno = EINVAL;
 		return 0;
 	}

@@ -147,6 +147,15 @@ strtoul (const char *__restrict nptr, char **__restrict endptr, int base)
 	register unsigned long cutoff;
 	register int neg = 0, any, cutlim;
 
+#ifdef __rtems__
+	if (base < 0 || base == 1 || base > 36) {
+		if (endptr != NULL)
+			*endptr = (char *)nptr;
+		errno = EINVAL;
+		return 0;
+	}
+
+#endif /* __rtems__ */
 	/*
 	 * See strtol for comments as to the logic used.
 	 */
