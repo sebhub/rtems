@@ -17,11 +17,9 @@ post-conditions:
     text: |
       The ${/glossary/returnvalue:/term} of ${../if/sched-name-to-index:/name} shall
       be the lowest index of the ${/glossary/schedulerinstance:/plural} of the
-      scheduler table configured by the application whose name is equal to the name
-      which the directive builds from at most `len` and at most four characters of
-      the string referenced by the `name` parameter, with the first character in the
-      most significant byte, each character converted to an unsigned 8-bit value, and
-      a zero byte for each missing character.
+      scheduler table configured by the application whose name has a
+      ${/glossary/scheduler-name-string:/term} equal to the first `len` characters,
+      at most four, of the string referenced by the `name` parameter.
   - name: None
     test-code: |
       T_eq_int( ctx->result, -1 );
@@ -98,8 +96,9 @@ pre-conditions:
     test-code: null
     text: |
       While the first four characters of the string referenced by the `name`
-      parameter are the name of a ${/glossary/schedulerinstance:/term} of the
-      scheduler table configured by the application.
+      parameter are a ${/glossary/scheduler-name-string:/term} of the name of a
+      ${/glossary/schedulerinstance:/term} of the scheduler table configured by the
+      application.
   - name: Other
     representatives:
     - name: Letter
@@ -114,15 +113,16 @@ pre-conditions:
     test-code: null
     text: |
       While the first four characters of the string referenced by the `name`
-      parameter are not the name of a ${/glossary/schedulerinstance:/term} of the
-      scheduler table configured by the application.
+      parameter are no ${/glossary/scheduler-name-string:/term} of the name of a
+      ${/glossary/schedulerinstance:/term} of the scheduler table configured by the
+      application.
   test-epilogue: null
   test-prologue: null
 rationale: |
-  The byte order of the name is the byte order of the names which
-  ${/rtems/object/if/build-name:/name} builds. The directive reads no character
-  beyond the fourth one, so a `len` value of ${/c/if/size_max:/name} is valid for
-  a string of four characters.
+  The byte order of the ${/glossary/scheduler-name-string:/term} is the byte
+  order of the names which ${/rtems/object/if/build-name:/name} builds. The
+  directive reads no character beyond the fourth one, so a `len` value of
+  ${/c/if/size_max:/name} is valid for a string of four characters.
 
   Without SMP support, the test suite configuration provides the scheduler
   instance A. With SMP support, it provides the scheduler instances A, B, C and
