@@ -36,7 +36,6 @@
 
 #include <bsp.h>
 #include <amba.h>
-#include <rtems/libio.h>
 #include <rtems/sysinit.h>
 #include <stdlib.h>
 #include <assert.h>
