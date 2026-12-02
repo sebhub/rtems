@@ -562,10 +562,10 @@ static void NewlibReqSchedNameToIndex_Pre_Name_Prepare(
   switch ( state ) {
     case NewlibReqSchedNameToIndex_Pre_Name_Match: {
       /*
-       * While the first four characters of the string referenced by the `name`
-       * parameter are a scheduler name string representation of the name of a
-       * scheduler instance of the scheduler table configured by the
-       * application.
+       * While the string prefix of at most four characters of the character
+       * array referenced by the `name` parameter is a scheduler name string
+       * representation of the name of a scheduler instance of the scheduler
+       * table configured by the application.
        */
       switch (
         NewlibReqSchedNameToIndex_Pre_Name_Match_GetRepresentative( ctx )
@@ -587,10 +587,10 @@ static void NewlibReqSchedNameToIndex_Pre_Name_Prepare(
 
     case NewlibReqSchedNameToIndex_Pre_Name_Other: {
       /*
-       * While the first four characters of the string referenced by the `name`
-       * parameter are no scheduler name string representation of the name of a
-       * scheduler instance of the scheduler table configured by the
-       * application.
+       * While the string prefix of at most four characters of the character
+       * array referenced by the `name` parameter is no scheduler name string
+       * representation of the name of a scheduler instance of the scheduler
+       * table configured by the application.
        */
       switch (
         NewlibReqSchedNameToIndex_Pre_Name_Other_GetRepresentative( ctx )
@@ -629,8 +629,9 @@ static void NewlibReqSchedNameToIndex_Post_Result_Check(
        * The return value of _Sched_Name_to_index() shall be the lowest index
        * of the scheduler instances of the scheduler table configured by the
        * application whose name has a scheduler name string representation
-       * equal to the first `len` characters, at most four, of the string
-       * referenced by the `name` parameter.
+       * equal to the string prefix of at most the lesser of the `len`
+       * parameter and four characters of the character array referenced by the
+       * `name` parameter.
        */
       T_eq_int( ctx->result, ctx->expected_index );
       break;
