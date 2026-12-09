@@ -68,10 +68,10 @@ post-conditions:
     test-code: |
       T_eq_int( ctx->param_obj.sched_priority, ToPOSIXPriority( ctx->priority ) );
     text: |
-      The sched_priority member of the object referenced by the
-      ${../if/getschedparam:/params[2]/name} parameter shall be the POSIX priority
-      which corresponds to the ${/glossary/priority-real:/term} of the thread
-      specified by the ${../if/getschedparam:/params[0]/name} parameter.
+      The ${/c/if/sched_param:/definition[0]/default/name} member of the object
+      referenced by the ${../if/getschedparam:/params[2]/name} parameter shall be the
+      POSIX priority which corresponds to the ${/glossary/priority-real:/term} of the
+      thread specified by the ${../if/getschedparam:/params[0]/name} parameter.
   - name: Nop
     test-code: |
       T_eq_mem( &ctx->param_obj, &ctx->param_initial, sizeof( ctx->param_obj ) );
@@ -156,24 +156,35 @@ pre-conditions:
 - name: Budget
   states:
   - name: Fifo
-    test-code: |
-      ctx->budget = BUDGET_FIFO;
+    representatives:
+    - name: Task
+      test-code: |
+        ctx->budget = BUDGET_TASK_NO_TIMESLICE;
+    - name: Thread
+      test-code: |
+        ctx->budget = BUDGET_THREAD_FIFO;
+    test-code: null
     text: |
       While the thread specified by the ${../if/getschedparam:/params[0]/name}
-      parameter is a task with the ${/rtems/mode/if/no-timeslice:/name} mode.
+      parameter has no ${/glossary/cpu-budget-algorithm:/term}.
   - name: RoundRobin
     test-code: |
-      ctx->budget = BUDGET_ROUND_ROBIN;
+      ctx->budget = BUDGET_THREAD_RR;
     text: |
-      While the thread specified by the ${../if/getschedparam:/params[0]/name}
-      parameter was created by ${../if/create:/name} with the
-      ${/c/sched/glossary/policy:/term} ${/c/sched/if/rr:/name}.
+      While the ${/glossary/cpu-budget-algorithm:/term} of the thread specified by
+      the ${../if/getschedparam:/params[0]/name} parameter exhausts the timeslice.
   - name: Other
-    test-code: |
-      ctx->budget = BUDGET_OTHER;
+    representatives:
+    - name: Task
+      test-code: |
+        ctx->budget = BUDGET_TASK_TIMESLICE;
+    - name: Thread
+      test-code: |
+        ctx->budget = BUDGET_THREAD_OTHER;
+    test-code: null
     text: |
-      While the thread specified by the ${../if/getschedparam:/params[0]/name}
-      parameter is a task with the ${/rtems/mode/if/timeslice:/name} mode.
+      While the ${/glossary/cpu-budget-algorithm:/term} of the thread specified by
+      the ${../if/getschedparam:/params[0]/name} parameter resets the timeslice.
   test-epilogue: null
   test-prologue: null
 - name: Priority
@@ -218,16 +229,18 @@ rationale: |
   states. Dimension Param covers the ${../if/getschedparam:/params[2]/name}
   parameter, 2 states.
 
-  Dimension Budget covers how the thread got its
-  ${/glossary/cpu-budget-algorithm:/term}, 3 states. The implementation derives
-  the ${/c/sched/glossary/policy:/term} from the algorithm: no algorithm gives
+  Dimension Budget covers the ${/glossary/cpu-budget-algorithm:/term} of the
+  thread, 3 states. The implementation derives the
+  ${/c/sched/glossary/policy:/term} from the algorithm: no algorithm gives
   ${/c/sched/if/fifo:/name}, the algorithm which exhausts the timeslice gives
-  ${/c/sched/if/rr:/name}, and any other algorithm gives
-  ${/c/sched/if/other:/name}. A task without the timeslice mode has no algorithm,
-  a task with the timeslice mode resets its timeslice, and only
-  ${../if/create:/name} selects the algorithm of ${/c/sched/if/rr:/name} in the
-  pre-qualified feature set. The sporadic server algorithm exists only with
-  RTEMS_POSIX_API, which the pre-qualified build sets to false.
+  ${/c/sched/if/rr:/name}, and the algorithm which resets the timeslice gives
+  ${/c/sched/if/other:/name}. The state Fifo takes a task without the timeslice
+  mode and a thread which ${../if/create:/name} created with
+  ${/c/sched/if/fifo:/name}. The state RoundRobin takes a thread which
+  ${../if/create:/name} created with ${/c/sched/if/rr:/name}. The state Other
+  takes a task with the timeslice mode and a thread which ${../if/create:/name}
+  created with ${/c/sched/if/other:/name}. The sporadic server algorithm exists
+  only with RTEMS_POSIX_API, which the pre-qualified build sets to false.
 
   Dimension Priority covers the relation of the
   ${/glossary/priority-current:/term} to the ${/glossary/priority-real:/term}, 2
@@ -370,9 +383,11 @@ test-context-support: |
 
   typedef enum {
     BUDGET_NONE,
-    BUDGET_FIFO,
-    BUDGET_ROUND_ROBIN,
-    BUDGET_OTHER
+    BUDGET_TASK_NO_TIMESLICE,
+    BUDGET_TASK_TIMESLICE,
+    BUDGET_THREAD_FIFO,
+    BUDGET_THREAD_RR,
+    BUDGET_THREAD_OTHER
   } BudgetKind;
 test-description: null
 test-header: null
@@ -445,7 +460,7 @@ test-support: |
 
   static void Worker( Context *ctx )
   {
-    if ( ctx->budget == BUDGET_OTHER ) {
+    if ( ctx->budget == BUDGET_TASK_TIMESLICE ) {
       (void) SetMode( RTEMS_TIMESLICE, RTEMS_TIMESLICE_MASK );
     }
 
@@ -501,17 +516,26 @@ test-support: |
 
   static void StartWorker( Context *ctx )
   {
-    if ( ctx->budget == BUDGET_ROUND_ROBIN ) {
+    if ( ctx->budget >= BUDGET_THREAD_FIFO ) {
       pthread_attr_t     attr;
       struct sched_param param;
       pthread_t          id;
+      int                policy;
+
+      if ( ctx->budget == BUDGET_THREAD_FIFO ) {
+        policy = SCHED_FIFO;
+      } else if ( ctx->budget == BUDGET_THREAD_RR ) {
+        policy = SCHED_RR;
+      } else {
+        policy = SCHED_OTHER;
+      }
 
       T_eq_int( pthread_attr_init( &attr ), 0 );
       T_eq_int(
         pthread_attr_setinheritsched( &attr, PTHREAD_EXPLICIT_SCHED ),
         0
       );
-      T_eq_int( pthread_attr_setschedpolicy( &attr, SCHED_RR ), 0 );
+      T_eq_int( pthread_attr_setschedpolicy( &attr, policy ), 0 );
       memset( &param, 0, sizeof( param ) );
       param.sched_priority = ToPOSIXPriority( ctx->priority );
       T_eq_int( pthread_attr_setschedparam( &attr, &param ), 0 );

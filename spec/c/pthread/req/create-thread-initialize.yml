@@ -26,9 +26,11 @@ text: |
   ${../glossary/thread-stack-address:/term} and the
   ${../glossary/thread-stack-size:/term} of the attributes object is the stack
   area if the ${../glossary/thread-stack-address:/term} is not
-  ${/c/if/null:/name}, where the task stack allocator provides the stack area if
-  the ${../glossary/thread-stack-address:/term} is ${/c/if/null:/name}, and where
-  the stack free handler is the task stack deallocator for a stack area of the
-  task stack allocator and does nothing for the memory area of the attributes
-  object.
+  ${/c/if/null:/name}, where the task stack allocator provides the stack area for
+  a ${../glossary/thread-stack:/term} of at least the
+  ${../glossary/thread-stack-size:/term} of the attributes object and of at least
+  ${/acfg/if/min-posix-thread-stack-size:/name} if the
+  ${../glossary/thread-stack-address:/term} is ${/c/if/null:/name}, and where the
+  stack free handler is the task stack deallocator for a stack area of the task
+  stack allocator and does nothing for the memory area of the attributes object.
 type: requirement

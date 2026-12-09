@@ -23,71 +23,67 @@ test-actions:
     links:
     - role: validation
       uid: ../req/create-return
+    - role: validation
+      uid: ../req/create-return-value
   links: []
 - action-brief: |
-    Start a task whose entry returns. A thread exitted extension of the test
-    records the call for the task and lets the task exit.
+    Start a task whose entry returns.
   action-code: |
-    ctx->exitted_task = 0;
-    ctx->worker_id = CreateTask( "WORK", PRIO_HIGH );
-    SetAffinityOne( ctx->worker_id, 0 );
-    StartTask( ctx->worker_id, Worker, ctx );
+    rtems_id     id;
+    unsigned int counter;
+
+    SetFatalHandler( FatalTaskExit, ctx );
+    counter = ResetFatalInfo( ctx );
+    id = CreateTask( "WORK", PRIO_HIGH );
+    SetAffinityOne( id, 0 );
+    StartTask( id, Worker, ctx );
+    SetFatalHandler( NULL, NULL );
     KillZombies();
   checks:
   - brief: |
-      Check that the thread exitted extension of the test was called for the task.
-      The thread exitted extension of ${../if/create:/name} returned before without
-      terminating the task.
+      Check that the system terminated the task with the
+      ${/score/interr/if/thread-exitted:/name} fatal code.
     code: |
-      T_eq_u32( ctx->exitted_task, ctx->worker_id );
+      T_eq_uint( GetFatalCounter( ctx ), counter + 1 );
+      T_eq_int( ctx->source, INTERNAL_ERROR_CORE );
+      T_eq_ulong( ctx->code, INTERNAL_ERROR_THREAD_EXITTED );
     links:
     - role: validation
-      uid: ../req/create-return-other
+      uid: /score/thread/req/fatal-thread-exitted
   links: []
 test-brief: |
   Tests the termination of threads which return from their entry.
 test-context:
 - brief: |
-    This member contains the identifier of the worker task.
+    This member is a fatal extension invocation counter.
   description: null
   member: |
-    rtems_id worker_id
+    Atomic_Uint counter
 - brief: |
-    This member contains the identifier of the task for which the thread exitted
-    extension of the test was called.
+    This member contains the last fatal source.
   description: null
   member: |
-    rtems_id exitted_task
+    rtems_fatal_source source
 - brief: |
-    This member contains the identifier of the extension set of the test.
+    This member contains the last fatal code.
   description: null
   member: |
-    rtems_id extension_id
+    rtems_fatal_code code
 test-context-support: null
-test-description: |
-  The system calls the thread exitted extension of ${../if/create:/name} before
-  the extension of the test, since it adds the extension during the system
-  initialization.
+test-description: null
 test-header: null
 test-includes:
 - pthread.h
 - rtems.h
-- rtems/score/threadimpl.h
+- rtems/score/atomic.h
+- rtems/score/isrlevel.h
 test-local-includes:
 - tx-support.h
 test-setup:
   brief: null
   code: |
-    rtems_status_code sc;
-
     SetSelfPriority( PRIO_NORMAL );
     SetSelfAffinityOne( 0 );
-    sc = rtems_extension_create(
-      rtems_build_name( 'T', 'E', 'X', 'T' ),
-      &extensions,
-      &ctx->extension_id
-    );
-    T_rsc_success( sc );
   description: null
 test-stop: null
 test-support: |
@@ -105,29 +101,38 @@ test-support: |
     (void) arg;
   }
 
-  static void ThreadExitted( rtems_tcb *executing )
+  static unsigned int GetFatalCounter( const Context *ctx )
+  {
+    return _Atomic_Load_uint( &ctx->counter, ATOMIC_ORDER_RELAXED );
+  }
+
+  static unsigned int ResetFatalInfo( Context *ctx )
+  {
+    ctx->source = RTEMS_FATAL_SOURCE_APPLICATION;
+    ctx->code = INTERNAL_ERROR_NO_MPCI;
+
+    return GetFatalCounter( ctx );
+  }
+
+  static void FatalTaskExit(
+    rtems_fatal_source source,
+    rtems_fatal_code   code,
+    void              *arg
+  )
   {
     Context *ctx;
 
-    ctx = T_fixture_context();
-
-    if ( executing->Object.id == ctx->worker_id ) {
-      ctx->exitted_task = ctx->worker_id;
-      rtems_task_exit();
-    }
+    ctx = arg;
+    ctx->source = source;
+    ctx->code = code;
+    _Atomic_Fetch_add_uint( &ctx->counter, 1, ATOMIC_ORDER_RELAXED );
+    _ISR_Set_level( 0 );
+    rtems_task_exit();
   }
-
-  static const rtems_extensions_table extensions = {
-    .thread_exitted = ThreadExitted
-  };
 test-target: testsuites/validation/tc-pthread-create-return.c
 test-teardown:
   brief: null
   code: |
-    rtems_status_code sc;
-
-    sc = rtems_extension_delete( ctx->extension_id );
-    T_rsc_success( sc );
     SetSelfAffinityAll();
     RestoreRunnerPriority();
   description: null
