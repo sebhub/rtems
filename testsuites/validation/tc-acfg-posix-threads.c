@@ -76,7 +76,7 @@
  * @{
  */
 
-#define MAX_POSIX_THREADS 1
+#define MAX_POSIX_THREADS 2
 
 #define EVENT_RELEASE RTEMS_EVENT_0
 

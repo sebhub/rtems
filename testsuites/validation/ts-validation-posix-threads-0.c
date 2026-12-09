@@ -45,11 +45,12 @@
  *
  * @ingroup RTEMSTestSuitesValidation
  *
- * @brief This validation test suite provides one POSIX thread and no Clock
+ * @brief This validation test suite provides two POSIX threads and no Clock
  *   Driver.
  *
  * The test cases of this test suite create POSIX threads. The suite configures
- * exactly one POSIX thread, so that a test case can use up the inactive thread
+ * two POSIX threads, so that a POSIX thread can call a directive which creates
+ * a POSIX thread, and so that a test case can use up the inactive thread
  * objects. The minimum stack size of POSIX threads is the minimum task stack
  * size, so that the task storage areas of the test suite can provide the
  * stacks. The stack checker is enabled, so that a thread which overruns its
@@ -66,7 +67,7 @@ const char rtems_test_name[] = "TestsuitesValidationPosixThreads0";
 
 #define CONFIGURE_APPLICATION_DOES_NOT_NEED_CLOCK_DRIVER
 
-#define CONFIGURE_MAXIMUM_POSIX_THREADS 1
+#define CONFIGURE_MAXIMUM_POSIX_THREADS 2
 
 #define CONFIGURE_MINIMUM_POSIX_THREAD_STACK_SIZE TEST_MINIMUM_STACK_SIZE
 

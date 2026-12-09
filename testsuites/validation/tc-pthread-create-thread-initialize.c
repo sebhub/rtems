@@ -62,7 +62,13 @@
  *
  * - Run the thread initialization tests defined by
  *   spec:/score/thread/req/initialize with pthread_create(), the explicit
- *   scheduling, and an allocated stack.
+ *   scheduling, and an allocated stack for a thread stack size below the
+ *   minimum.
+ *
+ * - Run the thread initialization tests defined by
+ *   spec:/score/thread/req/initialize with pthread_create(), the explicit
+ *   scheduling, and an allocated stack for a thread stack size above the
+ *   minimum.
  *
  * - Run the thread initialization tests defined by
  *   spec:/score/thread/req/initialize with pthread_create(), the explicit
@@ -70,7 +76,13 @@
  *
  * - Run the thread initialization tests defined by
  *   spec:/score/thread/req/initialize with pthread_create(), the inherited
- *   scheduling, and an allocated stack.
+ *   scheduling, and an allocated stack for a thread stack size below the
+ *   minimum.
+ *
+ * - Run the thread initialization tests defined by
+ *   spec:/score/thread/req/initialize with pthread_create(), the inherited
+ *   scheduling, and an allocated stack for a thread stack size above the
+ *   minimum.
  *
  * - Run the thread initialization tests defined by
  *   spec:/score/thread/req/initialize with pthread_create(), the inherited
@@ -78,6 +90,12 @@
  *
  * @{
  */
+
+typedef enum {
+  STACK_ALLOCATED_SMALL,
+  STACK_ALLOCATED_LARGE,
+  STACK_GIVEN
+} StackKind;
 
 typedef struct {
   /**
@@ -92,10 +110,9 @@ typedef struct {
   bool inherit;
 
   /**
-   * @brief This member is true, if the attributes object shall provide the
-   *   stack of the created thread.
+   * @brief This member specifies how the created thread gets its stack.
    */
-  bool given_stack;
+  StackKind stack_kind;
 
   /**
    * @brief This member is true, if a thread uses the stack of the attributes
@@ -126,6 +143,15 @@ static void *Routine( void *arg )
   return NULL;
 }
 
+static size_t GetStackSize( const Context *ctx )
+{
+  if ( ctx->stack_kind == STACK_ALLOCATED_SMALL ) {
+    return TEST_MINIMUM_STACK_SIZE - 1;
+  }
+
+  return TEST_MINIMUM_STACK_SIZE + CPU_STACK_ALIGNMENT;
+}
+
 static void PrepareAttributes( Context *ctx, pthread_attr_t *attr )
 {
   const ThreadCreateRequest *request;
@@ -148,12 +174,28 @@ static void PrepareAttributes( Context *ctx, pthread_attr_t *attr )
     T_eq_int( pthread_attr_setschedparam( attr, &param ), 0 );
   }
 
-  if ( ctx->given_stack ) {
+  if ( ctx->stack_kind == STACK_GIVEN ) {
     T_eq_int(
       pthread_attr_setstack( attr, stack_area, sizeof( stack_area ) ),
       0
     );
+  } else {
+    T_eq_int( pthread_attr_setstacksize( attr, GetStackSize( ctx ) ), 0 );
   }
+}
+
+static size_t GetAllocatedStackSize( pthread_t id )
+{
+  Thread_Control  *the_thread;
+  ISR_lock_Context lock_context;
+  size_t           size;
+
+  the_thread = _Thread_Get( id, &lock_context );
+  T_quiet_assert_not_null( the_thread );
+  size = the_thread->Start.Initial_stack.size;
+  _ISR_lock_ISR_enable( &lock_context );
+
+  return size;
 }
 
 static Status_Control Create( ThreadCreateContext *base )
@@ -197,15 +239,25 @@ static Status_Control Create( ThreadCreateContext *base )
   }
 
   if ( eno == 0 ) {
-    if ( ctx->given_stack ) {
+    if ( ctx->stack_kind == STACK_GIVEN ) {
       ctx->given_stack_in_use = true;
       base->stack_area_begin = stack_area;
       base->stack_area_size = sizeof( stack_area );
     } else {
+      size_t size;
+
       test_task_stack_get_last(
         &base->stack_area_begin,
         &base->stack_area_size
       );
+
+      size = GetStackSize( ctx );
+
+      if ( size < TEST_MINIMUM_STACK_SIZE ) {
+        size = TEST_MINIMUM_STACK_SIZE;
+      }
+
+      T_ge_sz( GetAllocatedStackSize( ctx->thread ), size );
     }
   }
 
@@ -230,18 +282,18 @@ static size_t GetFreeStacks( ThreadCreateContext *base )
 
   ctx = RTEMS_CONTAINER_OF( base, Context, base );
 
-  if ( ctx->given_stack ) {
+  if ( ctx->stack_kind == STACK_GIVEN ) {
     return ctx->given_stack_in_use ? 0 : 1;
   }
 
   return test_task_stack_free_count();
 }
 
-static void Initialize( bool inherit, bool given_stack )
+static void Initialize( bool inherit, StackKind stack_kind )
 {
   memset( &tc_ctx, 0, sizeof( tc_ctx ) );
   tc_ctx.inherit = inherit;
-  tc_ctx.given_stack = given_stack;
+  tc_ctx.stack_kind = stack_kind;
   tc_ctx.base.create = Create;
   tc_ctx.base.destroy = DestroyThread;
   tc_ctx.base.get_free_stacks = GetFreeStacks;
@@ -262,11 +314,25 @@ static void Finalize( void )
 /**
  * @brief Run the thread initialization tests defined by
  *   spec:/score/thread/req/initialize with pthread_create(), the explicit
- *   scheduling, and an allocated stack.
+ *   scheduling, and an allocated stack for a thread stack size below the
+ *   minimum.
  */
 static void CPthreadValCreateThreadInitialize_Action_0( void )
 {
-  Initialize( false, false );
+  Initialize( false, STACK_ALLOCATED_SMALL );
+  ScoreThreadReqInitialize_Run( &tc_ctx.base );
+  Finalize();
+}
+
+/**
+ * @brief Run the thread initialization tests defined by
+ *   spec:/score/thread/req/initialize with pthread_create(), the explicit
+ *   scheduling, and an allocated stack for a thread stack size above the
+ *   minimum.
+ */
+static void CPthreadValCreateThreadInitialize_Action_1( void )
+{
+  Initialize( false, STACK_ALLOCATED_LARGE );
   ScoreThreadReqInitialize_Run( &tc_ctx.base );
   Finalize();
 }
@@ -276,9 +342,9 @@ static void CPthreadValCreateThreadInitialize_Action_0( void )
  *   spec:/score/thread/req/initialize with pthread_create(), the explicit
  *   scheduling, and the stack of the attributes object.
  */
-static void CPthreadValCreateThreadInitialize_Action_1( void )
+static void CPthreadValCreateThreadInitialize_Action_2( void )
 {
-  Initialize( false, true );
+  Initialize( false, STACK_GIVEN );
   ScoreThreadReqInitialize_Run( &tc_ctx.base );
   Finalize();
 }
@@ -286,11 +352,25 @@ static void CPthreadValCreateThreadInitialize_Action_1( void )
 /**
  * @brief Run the thread initialization tests defined by
  *   spec:/score/thread/req/initialize with pthread_create(), the inherited
- *   scheduling, and an allocated stack.
+ *   scheduling, and an allocated stack for a thread stack size below the
+ *   minimum.
  */
-static void CPthreadValCreateThreadInitialize_Action_2( void )
+static void CPthreadValCreateThreadInitialize_Action_3( void )
 {
-  Initialize( true, false );
+  Initialize( true, STACK_ALLOCATED_SMALL );
+  ScoreThreadReqInitialize_Run( &tc_ctx.base );
+  Finalize();
+}
+
+/**
+ * @brief Run the thread initialization tests defined by
+ *   spec:/score/thread/req/initialize with pthread_create(), the inherited
+ *   scheduling, and an allocated stack for a thread stack size above the
+ *   minimum.
+ */
+static void CPthreadValCreateThreadInitialize_Action_4( void )
+{
+  Initialize( true, STACK_ALLOCATED_LARGE );
   ScoreThreadReqInitialize_Run( &tc_ctx.base );
   Finalize();
 }
@@ -300,9 +380,9 @@ static void CPthreadValCreateThreadInitialize_Action_2( void )
  *   spec:/score/thread/req/initialize with pthread_create(), the inherited
  *   scheduling, and the stack of the attributes object.
  */
-static void CPthreadValCreateThreadInitialize_Action_3( void )
+static void CPthreadValCreateThreadInitialize_Action_5( void )
 {
-  Initialize( true, true );
+  Initialize( true, STACK_GIVEN );
   ScoreThreadReqInitialize_Run( &tc_ctx.base );
   Finalize();
 }
@@ -316,6 +396,8 @@ T_TEST_CASE( CPthreadValCreateThreadInitialize )
   CPthreadValCreateThreadInitialize_Action_1();
   CPthreadValCreateThreadInitialize_Action_2();
   CPthreadValCreateThreadInitialize_Action_3();
+  CPthreadValCreateThreadInitialize_Action_4();
+  CPthreadValCreateThreadInitialize_Action_5();
 }
 
 /** @} */

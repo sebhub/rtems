@@ -37,7 +37,8 @@
 
 #include <pthread.h>
 #include <rtems.h>
-#include <rtems/score/threadimpl.h>
+#include <rtems/score/atomic.h>
+#include <rtems/score/isrlevel.h>
 
 #include "tx-support.h"
 
@@ -50,10 +51,6 @@
  *
  * @brief Tests the termination of threads which return from their entry.
  *
- * The system calls the thread exitted extension of pthread_create() before the
- * extension of the test, since it adds the extension during the system
- * initialization.
- *
  * This test case performs the following actions:
  *
  * - Create a joinable thread with pthread_create() whose start routine returns
@@ -62,12 +59,10 @@
  *   - Check that the thread exit value of the thread is the return value of
  *     its start routine.
  *
- * - Start a task whose entry returns. A thread exitted extension of the test
- *   records the call for the task and lets the task exit.
+ * - Start a task whose entry returns.
  *
- *   - Check that the thread exitted extension of the test was called for the
- *     task. The thread exitted extension of pthread_create() returned before
- *     without terminating the task.
+ *   - Check that the system terminated the task with the
+ *     INTERNAL_ERROR_THREAD_EXITTED fatal code.
  *
  * @{
  */
@@ -77,21 +72,19 @@
  */
 typedef struct {
   /**
-   * @brief This member contains the identifier of the worker task.
+   * @brief This member is a fatal extension invocation counter.
    */
-  rtems_id worker_id;
+  Atomic_Uint counter;
 
   /**
-   * @brief This member contains the identifier of the task for which the
-   *   thread exitted extension of the test was called.
+   * @brief This member contains the last fatal source.
    */
-  rtems_id exitted_task;
+  rtems_fatal_source source;
 
   /**
-   * @brief This member contains the identifier of the extension set of the
-   *   test.
+   * @brief This member contains the last fatal code.
    */
-  rtems_id extension_id;
+  rtems_fatal_code code;
 } CPthreadValCreateReturn_Context;
 
 static CPthreadValCreateReturn_Context CPthreadValCreateReturn_Instance;
@@ -110,64 +103,57 @@ static void Worker( rtems_task_argument arg )
   (void) arg;
 }
 
-static void ThreadExitted( rtems_tcb *executing )
+static unsigned int GetFatalCounter( const Context *ctx )
+{
+  return _Atomic_Load_uint( &ctx->counter, ATOMIC_ORDER_RELAXED );
+}
+
+static unsigned int ResetFatalInfo( Context *ctx )
+{
+  ctx->source = RTEMS_FATAL_SOURCE_APPLICATION;
+  ctx->code = INTERNAL_ERROR_NO_MPCI;
+
+  return GetFatalCounter( ctx );
+}
+
+static void FatalTaskExit(
+  rtems_fatal_source source,
+  rtems_fatal_code   code,
+  void              *arg
+)
 {
   Context *ctx;
 
-  ctx = T_fixture_context();
-
-  if ( executing->Object.id == ctx->worker_id ) {
-    ctx->exitted_task = ctx->worker_id;
-    rtems_task_exit();
-  }
+  ctx = arg;
+  ctx->source = source;
+  ctx->code = code;
+  _Atomic_Fetch_add_uint( &ctx->counter, 1, ATOMIC_ORDER_RELAXED );
+  _ISR_Set_level( 0 );
+  rtems_task_exit();
 }
 
-static const rtems_extensions_table extensions = {
-  .thread_exitted = ThreadExitted
-};
-
-static void CPthreadValCreateReturn_Setup(
-  CPthreadValCreateReturn_Context *ctx
-)
+static void CPthreadValCreateReturn_Setup( void )
 {
-  rtems_status_code sc;
-
   SetSelfPriority( PRIO_NORMAL );
   SetSelfAffinityOne( 0 );
-  sc = rtems_extension_create(
-    rtems_build_name( 'T', 'E', 'X', 'T' ),
-    &extensions,
-    &ctx->extension_id
-  );
-  T_rsc_success( sc );
 }
 
 static void CPthreadValCreateReturn_Setup_Wrap( void *arg )
 {
-  CPthreadValCreateReturn_Context *ctx;
-
-  ctx = arg;
-  CPthreadValCreateReturn_Setup( ctx );
+  (void) arg;
+  CPthreadValCreateReturn_Setup();
 }
 
-static void CPthreadValCreateReturn_Teardown(
-  CPthreadValCreateReturn_Context *ctx
-)
+static void CPthreadValCreateReturn_Teardown( void )
 {
-  rtems_status_code sc;
-
-  sc = rtems_extension_delete( ctx->extension_id );
-  T_rsc_success( sc );
   SetSelfAffinityAll();
   RestoreRunnerPriority();
 }
 
 static void CPthreadValCreateReturn_Teardown_Wrap( void *arg )
 {
-  CPthreadValCreateReturn_Context *ctx;
-
-  ctx = arg;
-  CPthreadValCreateReturn_Teardown( ctx );
+  (void) arg;
+  CPthreadValCreateReturn_Teardown();
 }
 
 static T_fixture CPthreadValCreateReturn_Fixture = {
@@ -199,25 +185,30 @@ static void CPthreadValCreateReturn_Action_0( void )
 }
 
 /**
- * @brief Start a task whose entry returns. A thread exitted extension of the
- *   test records the call for the task and lets the task exit.
+ * @brief Start a task whose entry returns.
  */
 static void CPthreadValCreateReturn_Action_1(
   CPthreadValCreateReturn_Context *ctx
 )
 {
-  ctx->exitted_task = 0;
-  ctx->worker_id = CreateTask( "WORK", PRIO_HIGH );
-  SetAffinityOne( ctx->worker_id, 0 );
-  StartTask( ctx->worker_id, Worker, ctx );
+  rtems_id     id;
+  unsigned int counter;
+
+  SetFatalHandler( FatalTaskExit, ctx );
+  counter = ResetFatalInfo( ctx );
+  id = CreateTask( "WORK", PRIO_HIGH );
+  SetAffinityOne( id, 0 );
+  StartTask( id, Worker, ctx );
+  SetFatalHandler( NULL, NULL );
   KillZombies();
 
   /*
-   * Check that the thread exitted extension of the test was called for the
-   * task. The thread exitted extension of pthread_create() returned before
-   * without terminating the task.
+   * Check that the system terminated the task with the
+   * INTERNAL_ERROR_THREAD_EXITTED fatal code.
    */
-  T_eq_u32( ctx->exitted_task, ctx->worker_id );
+  T_eq_uint( GetFatalCounter( ctx ), counter + 1 );
+  T_eq_int( ctx->source, INTERNAL_ERROR_CORE );
+  T_eq_ulong( ctx->code, INTERNAL_ERROR_THREAD_EXITTED );
 }
 
 /**

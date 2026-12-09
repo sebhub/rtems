@@ -129,9 +129,11 @@ typedef enum {
 
 typedef enum {
   BUDGET_NONE,
-  BUDGET_FIFO,
-  BUDGET_ROUND_ROBIN,
-  BUDGET_OTHER
+  BUDGET_TASK_NO_TIMESLICE,
+  BUDGET_TASK_TIMESLICE,
+  BUDGET_THREAD_FIFO,
+  BUDGET_THREAD_RR,
+  BUDGET_THREAD_OTHER
 } BudgetKind;
 
 /**
@@ -253,7 +255,7 @@ typedef struct {
     /**
      * @brief This member records the representatives which ran.
      */
-    bool rep_ran[ 21 ];
+    bool rep_ran[ 23 ];
 
     /**
      * @brief If this member is true, then the test action loop is executed.
@@ -297,7 +299,7 @@ static const char *const CPthreadReqGetschedparam_PreDesc_Param[] =
   { "Valid", "Null", "NA" };
 
 static const char *const CPthreadReqGetschedparam_PreDesc_Budget[] =
-  { "Fifo", "RoundRobin", "Other", "NA" };
+  { "FifoTask", "FifoThread", "RoundRobin", "OtherTask", "OtherThread", "NA" };
 
 static const char *const CPthreadReqGetschedparam_PreDesc_Priority[] =
   { "EqualHighest", "EqualLowest", "Differs", "NA" };
@@ -323,6 +325,16 @@ typedef enum {
 } CPthreadReqGetschedparam_Pre_Thread_Invalid_Rep;
 
 typedef enum {
+  CPthreadReqGetschedparam_Pre_Budget_Fifo_Task,
+  CPthreadReqGetschedparam_Pre_Budget_Fifo_Thread
+} CPthreadReqGetschedparam_Pre_Budget_Fifo_Rep;
+
+typedef enum {
+  CPthreadReqGetschedparam_Pre_Budget_Other_Task,
+  CPthreadReqGetschedparam_Pre_Budget_Other_Thread
+} CPthreadReqGetschedparam_Pre_Budget_Other_Rep;
+
+typedef enum {
   CPthreadReqGetschedparam_Pre_Priority_Equal_Highest,
   CPthreadReqGetschedparam_Pre_Priority_Equal_Lowest
 } CPthreadReqGetschedparam_Pre_Priority_Equal_Rep;
@@ -337,7 +349,7 @@ static const uint8_t CPthreadReqGetschedparam_PreRepOffset_Param[] =
   { 0, 1, 2, 3 };
 
 static const uint8_t CPthreadReqGetschedparam_PreRepOffset_Budget[] =
-  { 0, 1, 2, 3, 4 };
+  { 0, 2, 3, 5, 6 };
 
 static const uint8_t CPthreadReqGetschedparam_PreRepOffset_Priority[] =
   { 0, 2, 3, 4 };
@@ -425,6 +437,26 @@ CPthreadReqGetschedparam_Pre_Thread_Invalid_GetRepresentative(
   ) CPthreadReqGetschedparam_GetRepresentative( ctx, 0 );
 }
 
+static CPthreadReqGetschedparam_Pre_Budget_Fifo_Rep
+CPthreadReqGetschedparam_Pre_Budget_Fifo_GetRepresentative(
+  const CPthreadReqGetschedparam_Context *ctx
+)
+{
+  return (
+    CPthreadReqGetschedparam_Pre_Budget_Fifo_Rep
+  ) CPthreadReqGetschedparam_GetRepresentative( ctx, 3 );
+}
+
+static CPthreadReqGetschedparam_Pre_Budget_Other_Rep
+CPthreadReqGetschedparam_Pre_Budget_Other_GetRepresentative(
+  const CPthreadReqGetschedparam_Context *ctx
+)
+{
+  return (
+    CPthreadReqGetschedparam_Pre_Budget_Other_Rep
+  ) CPthreadReqGetschedparam_GetRepresentative( ctx, 3 );
+}
+
 static CPthreadReqGetschedparam_Pre_Priority_Equal_Rep
 CPthreadReqGetschedparam_Pre_Priority_Equal_GetRepresentative(
   const CPthreadReqGetschedparam_Context *ctx
@@ -436,7 +468,7 @@ CPthreadReqGetschedparam_Pre_Priority_Equal_GetRepresentative(
 }
 
 static const uint8_t CPthreadReqGetschedparam_PreRepBase[] =
-  { 0, 7, 10, 13, 17 };
+  { 0, 7, 10, 13, 19 };
 
 static const uint8_t CPthreadReqGetschedparam_PreRepStates[] =
   { 3, 2, 2, 3, 2 };
@@ -447,7 +479,7 @@ static void CPthreadReqGetschedparam_ResetRepresentatives(
 {
   size_t i;
 
-  for ( i = 0; i < 21; ++i ) {
+  for ( i = 0; i < 23; ++i ) {
     ctx->Map.rep_ran[ i ] = false;
   }
 }
@@ -538,7 +570,7 @@ static void SendAndWait( Context *ctx, rtems_event_set event )
 
 static void Worker( Context *ctx )
 {
-  if ( ctx->budget == BUDGET_OTHER ) {
+  if ( ctx->budget == BUDGET_TASK_TIMESLICE ) {
     (void) SetMode( RTEMS_TIMESLICE, RTEMS_TIMESLICE_MASK );
   }
 
@@ -594,17 +626,26 @@ static void *ThreadWorker( void *arg )
 
 static void StartWorker( Context *ctx )
 {
-  if ( ctx->budget == BUDGET_ROUND_ROBIN ) {
+  if ( ctx->budget >= BUDGET_THREAD_FIFO ) {
     pthread_attr_t     attr;
     struct sched_param param;
     pthread_t          id;
+    int                policy;
+
+    if ( ctx->budget == BUDGET_THREAD_FIFO ) {
+      policy = SCHED_FIFO;
+    } else if ( ctx->budget == BUDGET_THREAD_RR ) {
+      policy = SCHED_RR;
+    } else {
+      policy = SCHED_OTHER;
+    }
 
     T_eq_int( pthread_attr_init( &attr ), 0 );
     T_eq_int(
       pthread_attr_setinheritsched( &attr, PTHREAD_EXPLICIT_SCHED ),
       0
     );
-    T_eq_int( pthread_attr_setschedpolicy( &attr, SCHED_RR ), 0 );
+    T_eq_int( pthread_attr_setschedpolicy( &attr, policy ), 0 );
     memset( &param, 0, sizeof( param ) );
     param.sched_priority = ToPOSIXPriority( ctx->priority );
     T_eq_int( pthread_attr_setschedparam( &attr, &param ), 0 );
@@ -779,28 +820,52 @@ static void CPthreadReqGetschedparam_Pre_Budget_Prepare(
   switch ( state ) {
     case CPthreadReqGetschedparam_Pre_Budget_Fifo: {
       /*
-       * While the thread specified by the `thread` parameter is a task with
-       * the RTEMS_NO_TIMESLICE mode.
+       * While the thread specified by the `thread` parameter has no CPU budget
+       * algorithm.
        */
-      ctx->budget = BUDGET_FIFO;
+      switch (
+        CPthreadReqGetschedparam_Pre_Budget_Fifo_GetRepresentative( ctx )
+      ) {
+        case CPthreadReqGetschedparam_Pre_Budget_Fifo_Task: {
+          ctx->budget = BUDGET_TASK_NO_TIMESLICE;
+          break;
+        }
+
+        case CPthreadReqGetschedparam_Pre_Budget_Fifo_Thread: {
+          ctx->budget = BUDGET_THREAD_FIFO;
+          break;
+        }
+      }
       break;
     }
 
     case CPthreadReqGetschedparam_Pre_Budget_RoundRobin: {
       /*
-       * While the thread specified by the `thread` parameter was created by
-       * pthread_create() with the scheduling policy SCHED_RR.
+       * While the CPU budget algorithm of the thread specified by the `thread`
+       * parameter exhausts the timeslice.
        */
-      ctx->budget = BUDGET_ROUND_ROBIN;
+      ctx->budget = BUDGET_THREAD_RR;
       break;
     }
 
     case CPthreadReqGetschedparam_Pre_Budget_Other: {
       /*
-       * While the thread specified by the `thread` parameter is a task with
-       * the RTEMS_TIMESLICE mode.
+       * While the CPU budget algorithm of the thread specified by the `thread`
+       * parameter resets the timeslice.
        */
-      ctx->budget = BUDGET_OTHER;
+      switch (
+        CPthreadReqGetschedparam_Pre_Budget_Other_GetRepresentative( ctx )
+      ) {
+        case CPthreadReqGetschedparam_Pre_Budget_Other_Task: {
+          ctx->budget = BUDGET_TASK_TIMESLICE;
+          break;
+        }
+
+        case CPthreadReqGetschedparam_Pre_Budget_Other_Thread: {
+          ctx->budget = BUDGET_THREAD_OTHER;
+          break;
+        }
+      }
       break;
     }
 
