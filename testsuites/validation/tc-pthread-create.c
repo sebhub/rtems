@@ -8,6 +8,7 @@
 
 /*
  * Copyright (C) 2026 OHB System AG
+ * Copyright (C) 2026 embedded brains GmbH & Co. KG
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
@@ -141,10 +142,10 @@ typedef enum {
 } CPthreadReqCreate_Pre_Free;
 
 typedef enum {
-  CPthreadReqCreate_Pre_Ext_Ok,
-  CPthreadReqCreate_Pre_Ext_Err,
-  CPthreadReqCreate_Pre_Ext_NA
-} CPthreadReqCreate_Pre_Ext;
+  CPthreadReqCreate_Pre_ThreadInit_Accepted,
+  CPthreadReqCreate_Pre_ThreadInit_Rejected,
+  CPthreadReqCreate_Pre_ThreadInit_NA
+} CPthreadReqCreate_Pre_ThreadInit;
 
 typedef enum {
   CPthreadReqCreate_Post_Status_Ok,
@@ -205,12 +206,6 @@ typedef enum {
 } CPthreadReqCreate_Post_Allocator;
 
 typedef enum {
-  CPthreadReqCreate_Post_CreateExt_Yes,
-  CPthreadReqCreate_Post_CreateExt_No,
-  CPthreadReqCreate_Post_CreateExt_NA
-} CPthreadReqCreate_Post_CreateExt;
-
-typedef enum {
   CPthreadReqCreate_Post_DelExt_Yes,
   CPthreadReqCreate_Post_DelExt_No,
   CPthreadReqCreate_Post_DelExt_NA
@@ -225,16 +220,6 @@ typedef enum {
   CPthreadReqCreate_Post_CancelType_Deferred,
   CPthreadReqCreate_Post_CancelType_NA
 } CPthreadReqCreate_Post_CancelType;
-
-typedef enum {
-  CPthreadReqCreate_Post_Preemptible_Yes,
-  CPthreadReqCreate_Post_Preemptible_NA
-} CPthreadReqCreate_Post_Preemptible;
-
-typedef enum {
-  CPthreadReqCreate_Post_HomeScheduler_Caller,
-  CPthreadReqCreate_Post_HomeScheduler_NA
-} CPthreadReqCreate_Post_HomeScheduler;
 
 typedef enum {
   CPthreadReqCreate_Post_Affinity_Online,
@@ -254,7 +239,7 @@ typedef struct {
   uint64_t Pre_Affinity_NA : 1;
   uint64_t Pre_Detach_NA : 1;
   uint64_t Pre_Free_NA : 1;
-  uint64_t Pre_Ext_NA : 1;
+  uint64_t Pre_ThreadInit_NA : 1;
   uint64_t Post_Status : 3;
   uint64_t Post_Thread : 2;
   uint64_t Post_Id : 2;
@@ -264,12 +249,9 @@ typedef struct {
   uint64_t Post_Stack : 2;
   uint64_t Post_Objects : 2;
   uint64_t Post_Allocator : 1;
-  uint64_t Post_CreateExt : 2;
   uint64_t Post_DelExt : 2;
   uint64_t Post_FreedId : 1;
   uint64_t Post_CancelType : 1;
-  uint64_t Post_Preemptible : 1;
-  uint64_t Post_HomeScheduler : 1;
   uint64_t Post_Affinity : 1;
 } CPthreadReqCreate_Entry;
 
@@ -440,17 +422,6 @@ typedef struct {
   int routine_cancel_type;
 
   /**
-   * @brief This member is true, if the created thread is preemptible.
-   */
-  bool routine_preemptible;
-
-  /**
-   * @brief This member contains the identifier of the home scheduler of the
-   *   created thread.
-   */
-  rtems_id routine_scheduler;
-
-  /**
    * @brief This member contains the processor affinity set of the created
    *   thread.
    */
@@ -462,12 +433,6 @@ typedef struct {
   rtems_mode caller_mode;
 
   /**
-   * @brief This member contains the identifier of the home scheduler of the
-   *   calling thread.
-   */
-  rtems_id caller_scheduler;
-
-  /**
    * @brief This member contains the set of online processors.
    */
   cpu_set_t online_obj;
@@ -477,12 +442,6 @@ typedef struct {
    *   object.
    */
   cpu_set_t cpuset_obj[ 2 ];
-
-  /**
-   * @brief This member counts the calls of the thread create extension during
-   *   the call.
-   */
-  uint32_t create_extension_calls;
 
   /**
    * @brief This member counts the calls of the thread delete extension during
@@ -643,8 +602,8 @@ static const char *const CPthreadReqCreate_PreDesc_Detach[] =
 static const char *const CPthreadReqCreate_PreDesc_Free[] =
   { "Yes", "No", "NA" };
 
-static const char *const CPthreadReqCreate_PreDesc_Ext[] =
-  { "Ok", "Err", "NA" };
+static const char *const CPthreadReqCreate_PreDesc_ThreadInit[] =
+  { "Accepted", "Rejected", "NA" };
 
 static const char *const *const CPthreadReqCreate_PreDesc[] = {
   CPthreadReqCreate_PreDesc_Routine,
@@ -658,7 +617,7 @@ static const char *const *const CPthreadReqCreate_PreDesc[] = {
   CPthreadReqCreate_PreDesc_Affinity,
   CPthreadReqCreate_PreDesc_Detach,
   CPthreadReqCreate_PreDesc_Free,
-  CPthreadReqCreate_PreDesc_Ext,
+  CPthreadReqCreate_PreDesc_ThreadInit,
   NULL
 };
 
@@ -731,7 +690,8 @@ static const uint8_t CPthreadReqCreate_PreRepOffset_Detach[] = { 0, 1, 2, 3 };
 
 static const uint8_t CPthreadReqCreate_PreRepOffset_Free[] = { 0, 1, 2, 3 };
 
-static const uint8_t CPthreadReqCreate_PreRepOffset_Ext[] = { 0, 1, 2, 3 };
+static const uint8_t CPthreadReqCreate_PreRepOffset_ThreadInit[] =
+  { 0, 1, 2, 3 };
 
 static const uint8_t *const CPthreadReqCreate_PreRepOffset[] = {
   CPthreadReqCreate_PreRepOffset_Routine,
@@ -745,7 +705,7 @@ static const uint8_t *const CPthreadReqCreate_PreRepOffset[] = {
   CPthreadReqCreate_PreRepOffset_Affinity,
   CPthreadReqCreate_PreRepOffset_Detach,
   CPthreadReqCreate_PreRepOffset_Free,
-  CPthreadReqCreate_PreRepOffset_Ext
+  CPthreadReqCreate_PreRepOffset_ThreadInit
 };
 
 static size_t CPthreadReqCreate_GetRepresentativeCountOf(
@@ -982,7 +942,6 @@ static void *Routine( void *arg )
 {
   Context           *ctx;
   struct sched_param param;
-  rtems_mode         mode;
   char               on_stack;
 
   ctx = &CPthreadReqCreate_Instance;
@@ -1003,13 +962,6 @@ static void *Routine( void *arg )
       &ctx->routine_cancel_type
     ),
     0
-  );
-  T_rsc_success(
-    rtems_task_mode( RTEMS_CURRENT_MODE, RTEMS_CURRENT_MODE, &mode )
-  );
-  ctx->routine_preemptible = ( mode & RTEMS_PREEMPT_MASK ) == RTEMS_PREEMPT;
-  T_rsc_success(
-    rtems_task_get_scheduler( RTEMS_SELF, &ctx->routine_scheduler )
   );
   T_rsc_success( rtems_task_get_affinity(
     RTEMS_SELF,
@@ -1187,7 +1139,6 @@ static bool ThreadCreate( rtems_tcb *executing, rtems_tcb *created )
   ctx = &CPthreadReqCreate_Instance;
 
   if ( ctx->extension_active ) {
-    ++ctx->create_extension_calls;
     ctx->created_id = created->Object.id;
     return ctx->create_extension_status;
   }
@@ -1725,7 +1676,8 @@ static void CPthreadReqCreate_Pre_Free_Prepare(
   switch ( state ) {
     case CPthreadReqCreate_Pre_Free_Yes: {
       /*
-       * While the system has at least one inactive thread object available.
+       * While the system can allocate a thread object as specified by
+       * spec:/score/object/req/allocate.
        */
       ctx->free = true;
       break;
@@ -1733,7 +1685,8 @@ static void CPthreadReqCreate_Pre_Free_Prepare(
 
     case CPthreadReqCreate_Pre_Free_No: {
       /*
-       * While the system has no inactive thread object available.
+       * While the system cannot allocate a thread object as specified by
+       * spec:/score/object/req/allocate.
        */
       ctx->free = false;
       break;
@@ -1744,29 +1697,29 @@ static void CPthreadReqCreate_Pre_Free_Prepare(
   }
 }
 
-static void CPthreadReqCreate_Pre_Ext_Prepare(
-  CPthreadReqCreate_Context *ctx,
-  CPthreadReqCreate_Pre_Ext  state
+static void CPthreadReqCreate_Pre_ThreadInit_Prepare(
+  CPthreadReqCreate_Context       *ctx,
+  CPthreadReqCreate_Pre_ThreadInit state
 )
 {
   switch ( state ) {
-    case CPthreadReqCreate_Pre_Ext_Ok: {
+    case CPthreadReqCreate_Pre_ThreadInit_Accepted: {
       /*
-       * While none of the thread create extensions fails.
+       * While the thread initialization of the function accepts the thread.
        */
       ctx->create_extension_status = true;
       break;
     }
 
-    case CPthreadReqCreate_Pre_Ext_Err: {
+    case CPthreadReqCreate_Pre_ThreadInit_Rejected: {
       /*
-       * While at least one of the thread create extensions fails.
+       * While the thread initialization of the function rejects the thread.
        */
       ctx->create_extension_status = false;
       break;
     }
 
-    case CPthreadReqCreate_Pre_Ext_NA:
+    case CPthreadReqCreate_Pre_ThreadInit_NA:
       break;
   }
 }
@@ -2069,35 +2022,6 @@ static void CPthreadReqCreate_Post_Allocator_Check(
   }
 }
 
-static void CPthreadReqCreate_Post_CreateExt_Check(
-  CPthreadReqCreate_Context       *ctx,
-  CPthreadReqCreate_Post_CreateExt state
-)
-{
-  switch ( state ) {
-    case CPthreadReqCreate_Post_CreateExt_Yes: {
-      /*
-       * The thread create user extensions shall be invoked during the
-       * pthread_create() call.
-       */
-      T_eq_u32( ctx->create_extension_calls, 1 );
-      break;
-    }
-
-    case CPthreadReqCreate_Post_CreateExt_No: {
-      /*
-       * The thread create user extensions shall not be invoked during the
-       * pthread_create() call.
-       */
-      T_eq_u32( ctx->create_extension_calls, 0 );
-      break;
-    }
-
-    case CPthreadReqCreate_Post_CreateExt_NA:
-      break;
-  }
-}
-
 static void CPthreadReqCreate_Post_DelExt_Check(
   CPthreadReqCreate_Context    *ctx,
   CPthreadReqCreate_Post_DelExt state
@@ -2173,45 +2097,6 @@ static void CPthreadReqCreate_Post_CancelType_Check(
   }
 }
 
-static void CPthreadReqCreate_Post_Preemptible_Check(
-  CPthreadReqCreate_Context         *ctx,
-  CPthreadReqCreate_Post_Preemptible state
-)
-{
-  switch ( state ) {
-    case CPthreadReqCreate_Post_Preemptible_Yes: {
-      /*
-       * The created thread shall be preemptible.
-       */
-      T_true( ctx->routine_preemptible );
-      break;
-    }
-
-    case CPthreadReqCreate_Post_Preemptible_NA:
-      break;
-  }
-}
-
-static void CPthreadReqCreate_Post_HomeScheduler_Check(
-  CPthreadReqCreate_Context           *ctx,
-  CPthreadReqCreate_Post_HomeScheduler state
-)
-{
-  switch ( state ) {
-    case CPthreadReqCreate_Post_HomeScheduler_Caller: {
-      /*
-       * The home scheduler of the created thread shall be the home scheduler
-       * of the calling thread.
-       */
-      T_eq_u32( ctx->routine_scheduler, ctx->caller_scheduler );
-      break;
-    }
-
-    case CPthreadReqCreate_Post_HomeScheduler_NA:
-      break;
-  }
-}
-
 static void CPthreadReqCreate_Post_Affinity_Check(
   CPthreadReqCreate_Context      *ctx,
   CPthreadReqCreate_Post_Affinity state
@@ -2253,9 +2138,6 @@ static void CPthreadReqCreate_Setup( CPthreadReqCreate_Context *ctx )
     _Objects_Get_maximum_index( &_POSIX_Threads_Information.Objects ),
     MAX_POSIX_THREADS
   );
-
-  sc = rtems_task_get_scheduler( RTEMS_SELF, &ctx->caller_scheduler );
-  T_rsc_success( sc );
 
   CPU_ZERO( &ctx->online_obj );
 
@@ -2323,8 +2205,6 @@ static void CPthreadReqCreate_Prepare( CPthreadReqCreate_Context *ctx )
   ctx->routine_on_buffer = false;
   memset( &ctx->routine_stack, 0, sizeof( ctx->routine_stack ) );
   ctx->routine_cancel_type = -1;
-  ctx->routine_preemptible = false;
-  ctx->routine_scheduler = 0;
   CPU_ZERO( &ctx->routine_affinity );
   ctx->caller_mode = RTEMS_TIMESLICE;
   ctx->thread_obj = INITIAL_THREAD;
@@ -2350,7 +2230,6 @@ static void CPthreadReqCreate_Action( CPthreadReqCreate_Context *ctx )
     OccupyThreadObject( ctx );
   }
 
-  ctx->create_extension_calls = 0;
   ctx->delete_extension_calls = 0;
   ctx->created_id = 0;
   ctx->objects_before = CountInactiveThreads();
@@ -2415,174 +2294,136 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_NA, CPthreadReqCreate_Post_Allocator_NA,
-    CPthreadReqCreate_Post_CreateExt_NA, CPthreadReqCreate_Post_DelExt_NA,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_NA, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Fault,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Inval,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
     CPthreadReqCreate_Post_Status_NotSup, CPthreadReqCreate_Post_Thread_Nop,
     CPthreadReqCreate_Post_Id_Nop, CPthreadReqCreate_Post_DetachState_NA,
     CPthreadReqCreate_Post_Policy_NA, CPthreadReqCreate_Post_Priority_NA,
     CPthreadReqCreate_Post_Stack_NA, CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Fault,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Inval,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Fault,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0,
     CPthreadReqCreate_Post_Status_NotSup, CPthreadReqCreate_Post_Thread_Nop,
     CPthreadReqCreate_Post_Id_Nop, CPthreadReqCreate_Post_DetachState_NA,
     CPthreadReqCreate_Post_Policy_NA, CPthreadReqCreate_Post_Priority_NA,
     CPthreadReqCreate_Post_Stack_NA, CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Again,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Inval,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Again,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Again,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_Yes,
-    CPthreadReqCreate_Post_FreedId_Closed,
-    CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_NA, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Inval,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_Yes,
-    CPthreadReqCreate_Post_FreedId_Closed,
-    CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_Yes, CPthreadReqCreate_Post_FreedId_Closed,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Again,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_Yes,
-    CPthreadReqCreate_Post_FreedId_Closed,
-    CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_NA, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Inval,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_Yes,
-    CPthreadReqCreate_Post_FreedId_Closed,
-    CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_Yes, CPthreadReqCreate_Post_FreedId_Closed,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, CPthreadReqCreate_Post_Status_Fault,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, CPthreadReqCreate_Post_Status_Again,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
     CPthreadReqCreate_Post_DetachState_Joinable,
@@ -2591,11 +2432,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Stack_Allocated,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2605,11 +2443,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Stack_Allocated,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, CPthreadReqCreate_Post_Status_Inval,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
@@ -2617,20 +2452,16 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, CPthreadReqCreate_Post_Status_Fault,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
     CPthreadReqCreate_Post_DetachState_NA, CPthreadReqCreate_Post_Policy_NA,
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_No, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA, CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
     CPthreadReqCreate_Post_DetachState_Joinable,
@@ -2639,11 +2470,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Stack_Allocated,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, CPthreadReqCreate_Post_Status_Again,
     CPthreadReqCreate_Post_Thread_Nop, CPthreadReqCreate_Post_Id_Nop,
@@ -2651,11 +2479,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Priority_NA, CPthreadReqCreate_Post_Stack_NA,
     CPthreadReqCreate_Post_Objects_Same,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_Yes,
-    CPthreadReqCreate_Post_FreedId_Closed,
-    CPthreadReqCreate_Post_CancelType_NA,
-    CPthreadReqCreate_Post_Preemptible_NA,
-    CPthreadReqCreate_Post_HomeScheduler_NA, CPthreadReqCreate_Post_Affinity_NA },
+    CPthreadReqCreate_Post_DelExt_NA, CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_CancelType_NA, CPthreadReqCreate_Post_Affinity_NA },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
     CPthreadReqCreate_Post_DetachState_Joinable,
@@ -2663,11 +2488,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Stack_Allocated,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2676,11 +2498,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Stack_Allocated,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2690,11 +2509,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Stack_Allocated,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2704,11 +2520,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Stack_Allocated,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2717,11 +2530,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Stack_Allocated,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2730,11 +2540,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Stack_Allocated,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2743,11 +2550,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Priority_Inherited,
     CPthreadReqCreate_Post_Stack_Attr, CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2756,11 +2560,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Priority_Inherited,
     CPthreadReqCreate_Post_Stack_Attr, CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2768,11 +2569,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Policy_Fifo, CPthreadReqCreate_Post_Priority_Attr,
     CPthreadReqCreate_Post_Stack_Attr, CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2780,11 +2578,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Policy_Fifo, CPthreadReqCreate_Post_Priority_Attr,
     CPthreadReqCreate_Post_Stack_Attr, CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2793,11 +2588,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Priority_Attr, CPthreadReqCreate_Post_Stack_Attr,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2806,11 +2598,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Priority_Attr, CPthreadReqCreate_Post_Stack_Attr,
     CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2818,11 +2607,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Policy_Other, CPthreadReqCreate_Post_Priority_Attr,
     CPthreadReqCreate_Post_Stack_Attr, CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online },
   { 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, CPthreadReqCreate_Post_Status_Ok,
     CPthreadReqCreate_Post_Thread_Created, CPthreadReqCreate_Post_Id_Set,
@@ -2830,11 +2616,8 @@ CPthreadReqCreate_Entries[] = {
     CPthreadReqCreate_Post_Policy_Other, CPthreadReqCreate_Post_Priority_Attr,
     CPthreadReqCreate_Post_Stack_Attr, CPthreadReqCreate_Post_Objects_OneLess,
     CPthreadReqCreate_Post_Allocator_Released,
-    CPthreadReqCreate_Post_CreateExt_Yes, CPthreadReqCreate_Post_DelExt_No,
-    CPthreadReqCreate_Post_FreedId_NA,
+    CPthreadReqCreate_Post_DelExt_No, CPthreadReqCreate_Post_FreedId_NA,
     CPthreadReqCreate_Post_CancelType_Deferred,
-    CPthreadReqCreate_Post_Preemptible_Yes,
-    CPthreadReqCreate_Post_HomeScheduler_Caller,
     CPthreadReqCreate_Post_Affinity_Online }
 };
 
@@ -8501,7 +8284,7 @@ static void CPthreadReqCreate_TestVariant( CPthreadReqCreate_Context *ctx )
   CPthreadReqCreate_Pre_Affinity_Prepare( ctx, ctx->Map.pcs[ 8 ] );
   CPthreadReqCreate_Pre_Detach_Prepare( ctx, ctx->Map.pcs[ 9 ] );
   CPthreadReqCreate_Pre_Free_Prepare( ctx, ctx->Map.pcs[ 10 ] );
-  CPthreadReqCreate_Pre_Ext_Prepare( ctx, ctx->Map.pcs[ 11 ] );
+  CPthreadReqCreate_Pre_ThreadInit_Prepare( ctx, ctx->Map.pcs[ 11 ] );
 
   if ( ctx->Map.skip_rep ) {
     return;
@@ -8520,20 +8303,11 @@ static void CPthreadReqCreate_TestVariant( CPthreadReqCreate_Context *ctx )
   CPthreadReqCreate_Post_Stack_Check( ctx, ctx->Map.entry.Post_Stack );
   CPthreadReqCreate_Post_Objects_Check( ctx, ctx->Map.entry.Post_Objects );
   CPthreadReqCreate_Post_Allocator_Check( ctx, ctx->Map.entry.Post_Allocator );
-  CPthreadReqCreate_Post_CreateExt_Check( ctx, ctx->Map.entry.Post_CreateExt );
   CPthreadReqCreate_Post_DelExt_Check( ctx, ctx->Map.entry.Post_DelExt );
   CPthreadReqCreate_Post_FreedId_Check( ctx, ctx->Map.entry.Post_FreedId );
   CPthreadReqCreate_Post_CancelType_Check(
     ctx,
     ctx->Map.entry.Post_CancelType
-  );
-  CPthreadReqCreate_Post_Preemptible_Check(
-    ctx,
-    ctx->Map.entry.Post_Preemptible
-  );
-  CPthreadReqCreate_Post_HomeScheduler_Check(
-    ctx,
-    ctx->Map.entry.Post_HomeScheduler
   );
   CPthreadReqCreate_Post_Affinity_Check( ctx, ctx->Map.entry.Post_Affinity );
 }
@@ -8607,8 +8381,10 @@ T_TEST_CASE_FIXTURE( CPthreadReqCreate, &CPthreadReqCreate_Fixture )
                         ++ctx->Map.pci[ 10 ]
                       ) {
                         for (
-                          ctx->Map.pci[ 11 ] = CPthreadReqCreate_Pre_Ext_Ok;
-                          ctx->Map.pci[ 11 ] < CPthreadReqCreate_Pre_Ext_NA;
+                          ctx->Map.pci[ 11 ] =
+                            CPthreadReqCreate_Pre_ThreadInit_Accepted;
+                          ctx->Map.pci[ 11 ] <
+                          CPthreadReqCreate_Pre_ThreadInit_NA;
                           ++ctx->Map.pci[ 11 ]
                         ) {
                           ctx->Map.entry = CPthreadReqCreate_PopEntry( ctx );
